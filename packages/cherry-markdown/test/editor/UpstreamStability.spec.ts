@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Cherry from '../../src/Cherry';
+import CherryStream from '../../src/CherryStream';
 import Editor from '../../src/Editor';
 import CherryEvent from '../../src/Event';
 import Previewer from '../../src/Previewer';
 import MenuBase from '../../src/toolbars/MenuBase';
 import PreviewerBubble from '../../src/toolbars/PreviewerBubble';
+import Toc from '../../src/toolbars/Toc';
 import TableHandler from '../../src/utils/tableContentHandler';
 import LazyLoadImg from '../../src/utils/lazyLoadImg';
 import createPasteHelper from '../../src/utils/pasteHelper';
@@ -27,10 +29,68 @@ describe('editor upstream regressions', () => {
     expect(callback).toHaveBeenCalledExactlyOnceWith('old', '<p>old</p>');
   });
 
+  it('unsubscribes formatted events and preserves linked headings in the streaming editor', () => {
+    const stream = Object.create(CherryStream.prototype);
+    stream.$event = new CherryEvent('stream');
+    stream.formattedEventHandlers = new WeakMap();
+    stream.getHtml = () => '<h1 id="heading"><a class="anchor" href="#heading"></a><a href="/doc">Text</a></h1>';
+    const callback = vi.fn();
+    stream.on('afterChange', callback);
+    stream.$event.emit('afterChange', { markdownText: 'old', html: '<p>old</p>' });
+    stream.off('afterChange', callback);
+    stream.$event.emit('afterChange', { markdownText: 'new', html: '<p>new</p>' });
+    expect(callback).toHaveBeenCalledExactlyOnceWith('old', '<p>old</p>');
+    expect(stream.getToc()[0]).toMatchObject({ id: 'heading', text: '<a href="/doc">Text</a>' });
+  });
+
+  it('cancels streaming hash navigation and ignores new renders after destruction', () => {
+    vi.useFakeTimers();
+    const stream = Object.create(CherryStream.prototype);
+    const scroll = vi.fn();
+    const engine = { destroy: vi.fn(), makeHtml: vi.fn() };
+    const previewer = { destroy: vi.fn(), update: vi.fn(), refresh: vi.fn() };
+    Object.assign(stream, {
+      $event: new CherryEvent('stream'),
+      autoScrollByHashTimer: setTimeout(scroll),
+      engine,
+      previewer,
+    });
+
+    stream.destroy();
+    stream.destroy();
+    stream.setValue('late update');
+    stream.refreshPreviewer();
+    vi.runAllTimers();
+    expect(scroll).not.toHaveBeenCalled();
+    expect(engine.destroy).toHaveBeenCalledTimes(1);
+    expect(previewer.destroy).toHaveBeenCalledTimes(1);
+    expect(engine.makeHtml).not.toHaveBeenCalled();
+  });
+
   it('preserves the text of linked headings in the table of contents', () => {
     const cherry = Object.create(Cherry.prototype);
     cherry.getHtml = () => '<h1 id="heading"><a class="anchor" href="#heading"></a><a href="/doc">Text</a></h1>';
     expect(cherry.getToc()[0]).toMatchObject({ id: 'heading', text: '<a href="/doc">Text</a>' });
+  });
+
+  it('uses literal text for TOC labels and keeps the contents of heading links', () => {
+    const toc = Object.create(Toc.prototype);
+    const title = 'Read "the guide"';
+    const tocListDom = document.createElement('div');
+    Object.assign(toc, {
+      tocListDom,
+      $cherry: {
+        status: { previewer: 'hide' },
+        engine: { hash: (value: string) => value },
+        getToc: () => [{ id: 'guide', level: 1, text: `<a href="/docs">${title}</a>`, isInBlockquote: false }],
+      },
+    });
+    toc.updateTocList();
+    const anchor = tocListDom.querySelector('a')!;
+    expect(anchor.title).toBe(title);
+    expect(anchor.textContent?.trim()).toBe(title);
+    expect(anchor.dataset.id).toBe('#guide');
+    expect(tocListDom.querySelectorAll('a')).toHaveLength(1);
   });
 
   it('counts blank lines but excludes markdown markers from English words', () => {
@@ -143,6 +203,26 @@ describe('preview lifecycle upstream regressions', () => {
     previewer.destroy();
     vi.runAllTimers();
     expect(task).not.toHaveBeenCalled();
+  });
+
+  it('cancels delayed anchor correction and removes its scroll listener on teardown', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const container = previewer.getDom();
+    const anchor = document.createElement('h2');
+    anchor.id = 'target';
+    container.append(anchor);
+    const scrollTo = vi.fn();
+    container.scrollTo = scrollTo;
+    vi.spyOn(previewer, 'getDomCanScroll').mockReturnValue(container);
+    const removeListener = vi.spyOn(container, 'removeEventListener');
+
+    expect(previewer.scrollToId('target')).toBe(true);
+    previewer.destroy();
+    container.dispatchEvent(new Event('scrollend'));
+    vi.runAllTimers();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(removeListener).toHaveBeenCalledWith('scrollend', expect.any(Function));
   });
 
   it('stops preview bubble listeners for just the destroyed previewer', () => {

@@ -178,7 +178,7 @@ export default class CherryStream extends CherryStatic {
 
     // 如果配置了初始化后根据hash自动滚动
     if (this.options.autoScrollByHashAfterInit) {
-      setTimeout(this.scrollByHash.bind(this));
+      this.autoScrollByHashTimer = setTimeout(this.scrollByHash.bind(this));
     }
   }
 
@@ -299,22 +299,29 @@ export default class CherryStream extends CherryStatic {
   destroy() {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    clearTimeout(this.autoScrollByHashTimer);
     this.previewer?.destroy();
     this.engine?.destroy();
     if (this.noMountEl) {
-      this.cherryDom.remove();
+      this.cherryDom?.remove();
     } else {
-      this.wrapperDom.remove();
+      this.wrapperDom?.remove();
     }
     this.$event.clearAll();
   }
 
+  /** @private */
+  formattedEventHandlers = new WeakMap();
+
   on(eventName, callback) {
     if (this.$event.Events[eventName]) {
       if (/^(afterInit|afterChange)$/.test(eventName)) {
-        return this.$event.on(eventName, (msg) => {
-          callback(msg.markdownText, msg.html);
-        });
+        let handler = this.formattedEventHandlers.get(callback);
+        if (!handler) {
+          handler = (msg) => callback(msg.markdownText, msg.html);
+          this.formattedEventHandlers.set(callback, handler);
+        }
+        return this.$event.on(eventName, handler);
       }
       return this.$event.on(eventName, callback);
     }
@@ -329,7 +336,10 @@ export default class CherryStream extends CherryStatic {
 
   off(eventName, callback) {
     if (this.$event.Events[eventName]) {
-      return this.$event.off(eventName, callback);
+      const handler = /^(afterInit|afterChange)$/.test(eventName)
+        ? (this.formattedEventHandlers.get(callback) ?? callback)
+        : callback;
+      return this.$event.off(eventName, handler);
     }
     this.options.callback[eventName] = () => {};
   }
@@ -428,7 +438,12 @@ export default class CherryStream extends CherryStatic {
     const headerRegex = /<h([1-6])([^>]*?) id="([^"]+?)"[^>]*?>(.+?)<\/h[0-6]>/g;
     str.replace(headerRegex, (match, level, attrs, id, text) => {
       const isInBlockquote = attrs.includes('data-in-blockquote="true"');
-      headerList.push({ level: +level, id, text: text.replace(/<a .+?<\/a>/, ''), isInBlockquote });
+      headerList.push({
+        level: +level,
+        id,
+        text: text.replace(/^<a class="anchor" href="#[^"]*"><\/a>/, ''),
+        isInBlockquote,
+      });
       return match;
     });
     return headerList;
@@ -439,6 +454,7 @@ export default class CherryStream extends CherryStatic {
    * @param {string} content markdown内容
    */
   setValue(content) {
+    if (this.isDestroyed) return;
     try {
       const markdownText = content || '';
       if (markdownText !== this.lastMarkdownText) {
@@ -467,6 +483,7 @@ export default class CherryStream extends CherryStatic {
    * 强制重新渲染预览区域
    */
   refreshPreviewer() {
+    if (this.isDestroyed) return;
     try {
       const markdownText = this.getValue();
       const html = this.engine.makeHtml(markdownText);

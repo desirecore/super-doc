@@ -1073,6 +1073,7 @@ export default class Previewer {
    * @return {boolean} 是否有对应id的元素并执行滚动
    */
   scrollToId(id, behavior = 'smooth') {
+    if (this.isDestroyed) return false;
     const previewDom = this.getDomContainer();
     const scrollDom = this.getDomCanScroll(previewDom);
     // 设置未加载图片的默认尺寸
@@ -1093,6 +1094,12 @@ export default class Previewer {
     if (target === false) {
       return false;
     }
+    this.cancelAnchorScroll?.();
+
+    let cancelled = false;
+    let imageWaitTimer;
+    let animationFrame;
+    const imageListeners = new Set();
 
     let scrollTop = 0;
 
@@ -1104,11 +1111,13 @@ export default class Previewer {
 
     // 创建一个函数来清理图片样式并重新滚动
     const cleanupAndScroll = () => {
+      if (cancelled || this.isDestroyed) return;
       // modifiedImages.forEach((img) => {
       //   img.style.minHeight = '';
       //   img.style.aspectRatio = '';
       // });
       modifiedImages.clear();
+      this.cancelAnchorScroll = null;
 
       // 重新计算位置并滚动
       let newScrollTop = 0;
@@ -1130,14 +1139,16 @@ export default class Previewer {
 
     // 监听滚动结束事件
     const handleScrollEnd = () => {
-      if (isDealScroll) {
+      if (isDealScroll || cancelled || this.isDestroyed) {
         return;
       }
       isDealScroll = true;
+      clearTimeout(fallbackTimer);
       // 移除滚动事件监听器
       scrollDom.removeEventListener('scrollend', handleScrollEnd);
       // 等待一小段时间确保图片开始加载
-      setTimeout(() => {
+      imageWaitTimer = setTimeout(() => {
+        if (cancelled || this.isDestroyed) return;
         // 获取所有修改过的图片的加载状态
         const imageLoadPromises = Array.from(modifiedImages).map((img) => {
           if (img.complete) return Promise.resolve();
@@ -1145,8 +1156,10 @@ export default class Previewer {
             const onLoad = () => {
               img.removeEventListener('load', onLoad);
               img.removeEventListener('error', onLoad);
+              imageListeners.delete(onLoad);
               resolve();
             };
+            imageListeners.add(onLoad);
             img.addEventListener('load', onLoad);
             img.addEventListener('error', onLoad);
           });
@@ -1155,16 +1168,26 @@ export default class Previewer {
         // 等待所有图片加载完成后再清理样式
         Promise.all(imageLoadPromises).then(() => {
           // 使用 requestAnimationFrame 确保在下一帧渲染时处理
-          requestAnimationFrame(cleanupAndScroll);
+          if (!cancelled && !this.isDestroyed) animationFrame = requestAnimationFrame(cleanupAndScroll);
         });
       }, 100);
+    };
+
+    this.cancelAnchorScroll = () => {
+      cancelled = true;
+      scrollDom.removeEventListener('scrollend', handleScrollEnd);
+      clearTimeout(fallbackTimer);
+      clearTimeout(imageWaitTimer);
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      imageListeners.forEach((onLoad) => onLoad());
+      modifiedImages.clear();
     };
 
     // 添加滚动结束事件监听器
     scrollDom.addEventListener('scrollend', handleScrollEnd);
 
     // 如果浏览器不支持 scrollend 事件，使用 setTimeout 作为后备方案
-    setTimeout(() => {
+    const fallbackTimer = setTimeout(() => {
       scrollDom.removeEventListener('scrollend', handleScrollEnd);
       handleScrollEnd();
     }, 1000);
@@ -1319,6 +1342,7 @@ export default class Previewer {
   destroy() {
     if (this.isDestroyed) return;
     this.isDestroyed = true;
+    this.cancelAnchorScroll?.();
     this.layoutTimers.forEach((timer) => window.clearTimeout(timer));
     this.layoutTimers.clear();
     this.removeScroll();

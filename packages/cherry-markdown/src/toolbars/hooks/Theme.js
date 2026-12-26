@@ -44,7 +44,7 @@ export default class Theme extends MenuBase {
     const theme = Array.from(this.$cherry.wrapperDom.classList).find((name) => name.startsWith('theme__'));
     if (!theme) return -1;
 
-    const iconClass = 'ch-icon-' + theme.slice('theme__'.length);
+    const iconClass = `ch-icon-${theme.slice('theme__'.length)}`;
     return Array.from(subMenuDomPanel.querySelectorAll('.cherry-dropdown-item')).findIndex(
       (item) => item.getElementsByClassName(iconClass).length > 0,
     );

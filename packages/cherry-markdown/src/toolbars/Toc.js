@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { createElement } from '../utils/dom';
+import { sanitizer } from '../Sanitizer';
 /**
  * 悬浮目录
  */
@@ -257,8 +258,8 @@ export default class Toc {
       const tocList = this.$cherry.getToc();
       let tocStr = '';
       tocList.map((item) => {
-        const { level, text, isInBlockquote } = item;
-        tocStr += `${level}${text}${isInBlockquote}`;
+        const { id, level, text, isInBlockquote } = item;
+        tocStr += JSON.stringify([id, level, text, isInBlockquote]);
         return item;
       });
       tocStr = this.$cherry.engine.hash(tocStr);
@@ -267,27 +268,25 @@ export default class Toc {
         let index = 0;
         tocList.map((item) => {
           const { id, level, text, isInBlockquote } = item;
-          const $text = text.replace(/<sup class="cherry-footnote-number">.*?<\/sup>/g, '').replace(/<a .+?<\/a>/g, '');
-          const title = $text.replace(/<[^>]+?>/g, '');
-          const isInBlockquoteIcon = isInBlockquote
-            ? '<i class="cherry-toc-in-blockquote ch-icon ch-icon-blockquote"></i>'
-            : '';
-          const tmpA = `<a class="cherry-toc-one-a cherry-toc-one-a__${level > 5 ? 5 : level}"
-            title="${title}"
-            data-index="${index}"
-            data-id="#${id}"
-            data-in-blockquote="${isInBlockquoteIcon ? 'true' : 'false'}"
-            >${isInBlockquoteIcon} ${$text}</a>`;
-          const tmpANode = this.makeHtmlStringToNode(tmpA);
-          if (!tmpANode) {
-            return item;
+          const content = /** @type {HTMLElement} */ (
+            this.makeHtmlStringToNode(`<span>${sanitizer.sanitize(text)}</span>`)
+          );
+          if (!content) return item;
+          content.querySelectorAll('sup.cherry-footnote-number').forEach((node) => node.remove());
+          content.querySelectorAll('a').forEach((node) => node.replaceWith(...Array.from(node.childNodes)));
+          const tmpANode = createElement('a', `cherry-toc-one-a cherry-toc-one-a__${level > 5 ? 5 : level}`);
+          tmpANode.title = content.textContent || '';
+          tmpANode.dataset.index = String(index);
+          tmpANode.dataset.id = `#${id}`;
+          tmpANode.dataset.inBlockquote = String(isInBlockquote);
+          if (isInBlockquote) {
+            tmpANode.appendChild(createElement('i', 'cherry-toc-in-blockquote ch-icon ch-icon-blockquote'));
           }
+          tmpANode.append(' ', ...Array.from(content.childNodes));
           if (this.tocListDom.children[index]) {
             const targetNode = this.tocListDom.children[index];
-            // @ts-ignore
-            tmpANode.setAttribute('style', targetNode.getAttribute('style'));
+            if (targetNode.hasAttribute('style')) tmpANode.setAttribute('style', targetNode.getAttribute('style'));
             if (targetNode.classList.contains('current')) {
-              // @ts-ignore
               tmpANode.classList.add('current');
             }
             // 如果两个节点相同，则什么也不做
