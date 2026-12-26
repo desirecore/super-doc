@@ -1230,7 +1230,11 @@ export default class Previewer {
       }
       const move = Math.min(distance, Math.ceil(Math.max(1, distance / (100 / 16.7))));
       this.disableScrollListener = true;
-      dom.scrollTo({ top: currentTop + Math.sign(delta) * move, left: 0, behavior: 'instant' });
+      // ScrollBehavior in the older DOM declarations omits the browser-supported 'instant' value.
+      // Unlike 'auto', it guarantees the scrollTop check below does not depend on CSS scroll-behavior.
+      dom.scrollTo(
+        /** @type {ScrollToOptions} */ ({ top: currentTop + Math.sign(delta) * move, left: 0, behavior: 'instant' }),
+      );
       // 浏览器会限制或舍入 scrollTop；无进展就停止，避免无限安排动画帧。
       if (dom.scrollTop === currentTop) {
         this.$cancelScrollAnimation();
