@@ -15,7 +15,7 @@
  */
 import ParagraphBase from '@/core/ParagraphBase';
 import { compileRegExp } from '@/utils/regexp';
-import { isValidScheme } from '@/utils/sanitize';
+import { isValidScheme, encodeURIOnce } from '@/utils/sanitize';
 import UrlCache from '@/UrlCache';
 /**
  * 脚注和引用语法
@@ -75,7 +75,7 @@ export default class CommentReference extends ParagraphBase {
     if (!isValidScheme(originalUrl) && !(isImage && this.isSafeDataImage(originalUrl))) {
       return null;
     }
-    return [UrlCache.set(reference.url), ...reference.args].join(' ');
+    return [UrlCache.set(encodeURIOnce(reference.url)), ...reference.args].join(' ');
   }
 
   isSafeDataImage(url) {

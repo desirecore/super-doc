@@ -20,7 +20,7 @@ import CryptoJS from 'crypto-js';
 import SyntaxBase from './core/SyntaxBase';
 import ParagraphBase from './core/ParagraphBase';
 import { PUNCTUATION, longTextReg, imgBase64Reg, imgDrawioXmlReg, base64Reg, pasteWrapperReg } from './utils/regexp';
-import { escapeHTMLSpecialChar } from './utils/sanitize';
+import { escapeHTMLAttribute, escapeHTMLSpecialChar } from './utils/sanitize';
 import Logger from './Logger';
 import { configureMathJax } from './utils/mathjax';
 import AsyncRenderHandler from './utils/async-render-handler';
@@ -235,8 +235,7 @@ export default class Engine {
   }
 
   $beforeMakeHtml(str) {
-    let $str = this.$encodeReservedKeywords(str);
-    $str = $str.replace(/\r\n/g, '\n'); // DOS to Unix
+    let $str = str.replace(/\r\n/g, '\n'); // DOS to Unix
     $str = $str.replace(/\r/g, '\n'); // Mac to Unix
     // 避免正则性能问题，如/.+\n/.test(' '.repeat(99999)), 回溯次数过多
     // 参考文章：http://www.alloyteam.com/2019/07/13574/
@@ -279,7 +278,6 @@ export default class Engine {
     // str = this._fireHookAction(str, 'sentence', 'afterMakeHtml');
     $str = this.dealAfterMakeHtml($str);
     $str = UrlCache.restoreAll($str);
-    $str = this.$decodeReservedKeywords($str);
     return $str;
   }
 
@@ -382,21 +380,21 @@ export default class Engine {
     return this.$fireHookAction(md, 'paragraph', 'makeHtml', this.$dealSentenceByCache.bind(this));
   }
 
-  // 缓存大文本数据，用以提升渲染性能
+  // 缓存大文本数据，用以提升渲染性能。还原发生在 HTML 净化后，缓存值必须提前转义。
   $cacheBigData(md) {
     let $md = md.replace(base64Reg, (dataUri) => {
-      const cacheKey = `data:cherry/cache;sha256,${this.hash(dataUri)}`;
-      this.cachedBigData[cacheKey] = dataUri;
+      const cacheKey = `data:cherry/cache;sha256,~${this.hash(dataUri)}~`;
+      this.cachedBigData[cacheKey] = escapeHTMLAttribute(dataUri);
       return cacheKey;
     });
     $md = $md.replace(imgBase64Reg, (whole, m1, m2) => {
-      const cacheKey = `bigDataBegin${this.hash(m2)}bigDataEnd`;
-      this.cachedBigData[cacheKey] = m2;
+      const cacheKey = `~bigDataBegin${this.hash(m2)}bigDataEnd~`;
+      this.cachedBigData[cacheKey] = escapeHTMLAttribute(m2);
       return `${m1}${cacheKey})`;
     });
     $md = $md.replace(imgDrawioXmlReg, (whole, m1, m2) => {
-      const cacheKey = `bigDataBegin${this.hash(m2)}bigDataEnd`;
-      this.cachedBigData[cacheKey] = m2;
+      const cacheKey = `~bigDataBegin${this.hash(m2)}bigDataEnd~`;
+      this.cachedBigData[cacheKey] = escapeHTMLSpecialChar(m2);
       return `${m1}${cacheKey}}`;
     });
 
@@ -404,8 +402,8 @@ export default class Engine {
     for (let i = 0; i < tmpArr.length; i++) {
       if (tmpArr[i].length > 6000) {
         tmpArr[i] = tmpArr[i].replace(longTextReg, (whole) => {
-          const cacheKey = `bigDataBegin${this.hash(whole)}bigDataEnd`;
-          this.cachedBigData[cacheKey] = whole;
+          const cacheKey = `~bigDataBegin${this.hash(whole)}bigDataEnd~`;
+          this.cachedBigData[cacheKey] = escapeHTMLSpecialChar(whole);
           return cacheKey;
         });
       }
@@ -420,10 +418,10 @@ export default class Engine {
    */
   $deCacheBigData(md) {
     return md
-      .replace(/data:cherry\/cache;sha256,[0-9a-f]+/g, (cacheUri) => {
+      .replace(/data:cherry\/cache;sha256,~[0-9a-f]+~/g, (cacheUri) => {
         return this.cachedBigData[cacheUri] ?? cacheUri;
       })
-      .replace(/bigDataBegin[^\n]+?bigDataEnd/g, (whole) => {
+      .replace(/~bigDataBegin[0-9a-f]+bigDataEnd~/g, (whole) => {
         return this.cachedBigData[whole] ?? whole;
       });
   }
@@ -493,13 +491,17 @@ export default class Engine {
    */
   makeHtml(md, returnType = 'string') {
     this.$prepareMakeHtml(md);
+    // 裸 ~ 只可由引擎生成的占位符使用，避免用户原文命中缓存。每次渲染只保留当前文档数据。
+    this.cachedBigData = {};
     let $md = this.$setFlowSessionCursorCache(md);
+    $md = this.$encodeReservedKeywords($md);
     $md = this.$cacheBigData($md);
     $md = this.$beforeMakeHtml($md);
     $md = this.$dealParagraph($md);
     $md = this.$afterMakeHtml($md);
     this.$fireHookAction($md, 'paragraph', '$cleanCache');
     $md = this.$deCacheBigData($md);
+    $md = this.$decodeReservedKeywords($md);
     $md = this.$clearFlowSessionCursorCache($md);
     this.$completeMakeHtml($md);
     if (returnType === 'object') {

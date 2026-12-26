@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import CryptoJS from 'crypto-js';
+import { escapeHTMLAttribute } from '@/utils/sanitize';
 
 let urlCache = {};
 const cherryInnerLinkRegex = /^cherry-inner:\/\/([0-9a-f]+)$/i;
@@ -84,7 +85,9 @@ export default class UrlCache {
     const cherryInnerLinkRegex = /cherry-inner:\/\/([0-9a-f]+)/gi;
     const $html = html.replace(cherryInnerLinkRegex, (match) => {
       const originalUrl = UrlCache.get(match);
-      return typeof originalUrl === 'string' ? originalUrl : match;
+      // restoreAll 可能发生在 DOMPurify 之后；阻止恢复值形成标签或闭合属性，
+      // 不转义 & 以免改变 URL 中的查询参数和字符实体语义
+      return typeof originalUrl === 'string' ? escapeHTMLAttribute(originalUrl) : match;
     });
     return $html;
   }
