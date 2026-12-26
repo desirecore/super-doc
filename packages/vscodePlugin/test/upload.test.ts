@@ -16,7 +16,11 @@ vi.mock('vscode', () => ({
     getConfiguration: () => ({
       get: (key: string) =>
         key === 'ImageUploadMode' ? host.mode : key === 'CustomUploader' ? host.customUploader : undefined,
-      inspect: (key: string) => (key === 'ImageUploadMode' ? { globalValue: host.mode } : undefined),
+      inspect: (key: string) => {
+        if (key === 'ImageUploadMode') return { globalValue: host.mode };
+        if (key === 'CustomUploader') return { globalValue: host.customUploader };
+        return undefined;
+      },
     }),
     fs: {
       stat: async () => ({ type: 1, size: host.fileSize }),
@@ -51,6 +55,9 @@ describe('upload response validation', () => {
   });
 
   it('rejects guessed, executable, and malformed URLs', () => {
+    expect(() => parseUploadResponse({ success: false, url: 'https://cdn.example/image.png' })).toThrow(
+      /reported failure/,
+    );
     expect(() => parseUploadResponse({ arbitrary: 'https://cdn.example/guess.png' })).toThrow(/supported URL/);
     expect(() => parseUploadResponse('javascript:alert(1)')).toThrow(/supported URL/);
     expect(() => parseUploadResponse('data:image/svg+xml;base64,PHN2Zz4=')).toThrow(/supported URL/);
@@ -92,6 +99,30 @@ describe('upload response validation', () => {
       expect.objectContaining({ headers: { 'Content-Type': 'application/json' }, maxRedirects: 0 }),
     );
     expect(result.url).toBe('https://cdn.example/picgo.png');
+  });
+
+  it('sends multipart uploads with an encoder-owned boundary and a user-selected file', async () => {
+    host.mode = 'remote';
+    host.customUploader = {
+      enable: true,
+      url: 'http://127.0.0.1:36677/upload',
+      format: 'multipart',
+      fieldName: 'files',
+      headers: { 'content-TYPE': 'wrong-boundary', Token: 'value' },
+    };
+    host.post.mockResolvedValue({ data: { success: true, result: ['https://cdn.example/upload.png'] } });
+    const resource = { toString: () => 'file:///workspace/note.md' };
+    const result = await uploadFileHandler({ requestId: 11, documentUri: resource.toString() }, resource as never);
+    const [, body, options] = host.post.mock.calls[0];
+    expect(options.headers).toEqual({
+      Token: 'value',
+      'Content-Type': expect.stringMatching(/^multipart\/form-data; boundary=/),
+    });
+    expect(body.toString()).toContain('name="files"; filename="image.png"');
+    expect(body.includes(Buffer.from([1, 2, 3]))).toBe(true);
+    expect(options.maxBodyLength).toBe(body.length);
+    expect(options.maxRedirects).toBe(0);
+    expect(result.url).toBe('https://cdn.example/upload.png');
   });
 
   it('rejects a PicGo response that does not confirm success', async () => {

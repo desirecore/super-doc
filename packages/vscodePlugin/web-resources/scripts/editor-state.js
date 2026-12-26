@@ -11,3 +11,13 @@ export function shouldPreserveLocalEdit(current, next, editInFlight, pendingMark
     (editInFlight || typeof pendingMarkdown === 'string'),
   );
 }
+
+/** An asynchronous upload callback may replace the current selection. Reuse it only at its original insertion point. */
+export function canApplyUploadResult(pending, current, markdown, selection) {
+  return (
+    pending.documentUri === current.documentUri &&
+    pending.documentVersion === current.documentVersion &&
+    pending.markdown === markdown &&
+    pending.selection === selection
+  );
+}

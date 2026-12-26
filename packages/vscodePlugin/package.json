@@ -137,6 +137,20 @@
               "additionalProperties": {
                 "type": "string"
               }
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "binary",
+                "multipart"
+              ],
+              "default": "binary",
+              "description": "%customUploader.format.description%"
+            },
+            "fieldName": {
+              "type": "string",
+              "default": "files",
+              "description": "%customUploader.fieldName.description%"
             }
           },
           "description": "%customUploader.description%"
@@ -167,6 +181,48 @@
           },
           "default": [],
           "description": "%backfillImageProps.description%"
+        },
+        "cherryMarkdown.ThemeMode": {
+          "type": "string",
+          "default": "manual",
+          "enum": [
+            "manual",
+            "vscode"
+          ],
+          "description": "%themeMode.description%",
+          "scope": "resource"
+        },
+        "cherryMarkdown.LightTheme": {
+          "type": "string",
+          "default": "default",
+          "enum": [
+            "default",
+            "dark",
+            "gray",
+            "abyss",
+            "green",
+            "red",
+            "violet",
+            "blue"
+          ],
+          "description": "%lightTheme.description%",
+          "scope": "resource"
+        },
+        "cherryMarkdown.DarkTheme": {
+          "type": "string",
+          "default": "dark",
+          "enum": [
+            "default",
+            "dark",
+            "gray",
+            "abyss",
+            "green",
+            "red",
+            "violet",
+            "blue"
+          ],
+          "description": "%darkTheme.description%",
+          "scope": "resource"
         }
       }
     }
@@ -189,9 +245,10 @@
     "mocha": "^8.4.0"
   },
   "dependencies": {
+    "@desirecore/super-doc": "0.2.15",
     "@types/mathjax": "0.0.37",
     "axios": "^1.18.1",
-    "@desirecore/super-doc": "0.2.15",
+    "form-data": "4.0.6",
     "html-to-image": "^1.11.13",
     "katex": "^0.16.47",
     "mathjax": "^3.2.2",

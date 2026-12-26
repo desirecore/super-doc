@@ -1,6 +1,6 @@
 // Heavy modules are loaded on demand to reduce initial bundle size
 // MathJax and html-to-image are dynamically imported when needed
-import { shouldPreserveLocalEdit } from './editor-state';
+import { canApplyUploadResult, shouldPreserveLocalEdit } from './editor-state';
 import { isPngExportWithinLimit } from './export-limits';
 
 // import md5 from 'md5';
@@ -11,6 +11,7 @@ const webviewLabels = {
     fontStyle: 'Font style',
     save: 'Save',
     savePng: 'Save as PNG',
+    uploadStale: 'The upload completed, but the insertion location changed. Insert the uploaded file again.',
     editDisabled: 'The Markdown document is not active, so preview editing is disabled.',
   },
   'zh-cn': {
@@ -18,6 +19,7 @@ const webviewLabels = {
     fontStyle: '字体样式',
     save: '保存',
     savePng: '保存为 PNG',
+    uploadStale: '上传已完成，但插入位置已变化。请重新插入上传的文件。',
     editDisabled: '当前 Markdown 文档未激活，不能保存预览中的编辑。',
   },
   ru: {
@@ -25,6 +27,7 @@ const webviewLabels = {
     fontStyle: 'Стиль шрифта',
     save: 'Сохранить',
     savePng: 'Сохранить как PNG',
+    uploadStale: 'Загрузка завершена, но место вставки изменилось. Вставьте загруженный файл снова.',
     editDisabled: 'Документ Markdown неактивен, поэтому редактирование предпросмотра отключено.',
   },
 }[document.documentElement.lang.toLowerCase()] || {
@@ -32,6 +35,7 @@ const webviewLabels = {
   fontStyle: 'Font style',
   save: 'Save',
   savePng: 'Save as PNG',
+  uploadStale: 'The upload completed, but the insertion location changed. Insert the uploaded file again.',
   editDisabled: 'The Markdown document is not active, so preview editing is disabled.',
 };
 
@@ -39,7 +43,7 @@ const webviewLabels = {
  * 在侧边栏增加编辑/预览入口
  */
 // eslint-disable-next-line no-undef
-const customMenuChangeModule = Cherry.createMenuHook(webviewLabels.edit, {
+const customMenuChangeModule = Cherry.createMenuHook(webviewLabels.edit.replace(/\s+/g, ''), {
   iconName: 'pen',
   onClick(selection) {
     if (window.isDisableEdit) {
@@ -66,12 +70,12 @@ const customMenuChangeModule = Cherry.createMenuHook(webviewLabels.edit, {
 });
 
 // eslint-disable-next-line no-undef
-const customMenuFont = Cherry.createMenuHook(webviewLabels.fontStyle, {
+const customMenuFont = Cherry.createMenuHook(webviewLabels.fontStyle.replace(/\s+/g, ''), {
   iconName: 'font',
 });
 
 // eslint-disable-next-line no-undef
-const customMenuExport = Cherry.createMenuHook(webviewLabels.save, {
+const customMenuExport = Cherry.createMenuHook(webviewLabels.save.replace(/\s+/g, ''), {
   iconName: 'export',
   subMenuConfig: [
     {
@@ -235,6 +239,7 @@ const basicConfig = {
   event: {
     // 当编辑区内容有实际变化时触发
     changeMainTheme: (theme) => {
+      if (applyingHostTheme) return;
       vscode.postMessage({
         type: 'change-theme',
         data: theme,
@@ -327,12 +332,19 @@ let editInFlight;
 let pendingMarkdown;
 let editDebounceTimer;
 let suppressEditMessage = false;
+let applyingHostTheme = false;
 const uploadCallbacks = new Map();
 
 basicConfig.callback.fileUpload = (file, callback) => {
   if (!editorState) return;
   const requestId = ++editRequestId;
-  uploadCallbacks.set(requestId, { callback, documentUri: editorState.documentUri });
+  uploadCallbacks.set(requestId, {
+    callback,
+    documentUri: editorState.documentUri,
+    documentVersion: editorState.documentVersion,
+    markdown: cherry.getValue(),
+    selection: JSON.stringify(cherry.getCodeMirror().listSelections()),
+  });
   vscode.postMessage({
     type: 'upload-file',
     data: {
@@ -481,6 +493,7 @@ window.addEventListener('message', (e) => {
     case 'editor-change':
       if (!data || typeof data.text !== 'string' || typeof data.documentUri !== 'string') break;
       const preserveLocalEdit = shouldPreserveLocalEdit(editorState, data, editInFlight, pendingMarkdown);
+      const preserveSelection = editorState?.documentUri === data.documentUri && cherry.getValue() === data.text;
       editorState = data;
       resourceUri = data.resourceUri || '';
       for (const [requestId, pending] of uploadCallbacks) {
@@ -492,9 +505,16 @@ window.addEventListener('message', (e) => {
         if (editDebounceTimer) clearTimeout(editDebounceTimer);
         suppressEditMessage = true;
         window.disableEditListener = true;
-        cherry.setValue(data.text);
+        if (!preserveSelection) cherry.setValue(data.text);
       }
-      if (typeof cherry.setTheme === 'function' && data.theme) cherry.setTheme(data.theme);
+      if (typeof cherry.setTheme === 'function' && data.theme) {
+        applyingHostTheme = true;
+        try {
+          cherry.setTheme(data.theme);
+        } finally {
+          applyingHostTheme = false;
+        }
+      }
       if (!preserveLocalEdit) {
         setTimeout(() => {
           window.disableEditListener = false;
@@ -543,9 +563,21 @@ window.addEventListener('message', (e) => {
         break;
       const pending = uploadCallbacks.get(data.requestId);
       uploadCallbacks.delete(data.requestId);
+      if (!pending || typeof pending.callback !== 'function') break;
+      if (
+        !canApplyUploadResult(
+          pending,
+          editorState,
+          cherry.getValue(),
+          JSON.stringify(cherry.getCodeMirror().listSelections()),
+        )
+      ) {
+        const status = document.getElementById('webview-status');
+        if (status) status.textContent = webviewLabels.uploadStale;
+        break;
+      }
       const { url, requestId, ...rest } = data;
-      if (pending?.documentUri === editorState.documentUri && typeof pending.callback === 'function')
-        pending.callback(url, rest);
+      pending.callback(url, rest);
       // 根据回填参数应用图片样式（isNotBorder / isBorder / isShadow / isRadius）
       try {
         const previewDom = cherry.previewer.getDom();
