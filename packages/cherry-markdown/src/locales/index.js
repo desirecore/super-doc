@@ -32,6 +32,7 @@ const locales = {
  * @returns {Record<string, Record<string, string>>}
  */
 export function createLocales(overrides = {}) {
+  /** @type {Record<string, Record<string, string>>} */
   const result = {};
   for (const key of new Set([...Object.keys(locales), ...Object.keys(overrides || {})])) {
     result[key] = { ...locales[key], ...overrides?.[key] };

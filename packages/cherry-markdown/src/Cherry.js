@@ -94,6 +94,8 @@ export default class Cherry extends CherryStatic {
     this.searchBoxInstance = null;
     /** @type {boolean} 是否初始化SearchBox */
     this.searchBoxInit = false;
+    /** @type {Toc|false} */
+    this.toc = false;
 
     this.storageFloatPreviewerWrapData = {
       x: 50,
