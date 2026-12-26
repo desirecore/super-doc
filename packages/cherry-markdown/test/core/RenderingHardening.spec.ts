@@ -256,4 +256,13 @@ describe('drawio dialog message handling', () => {
     );
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it('compares the configured iframe URL literally when reopening the dialog', () => {
+    const onSubmit = vi.fn();
+    drawioDialog('/editor/v1-release.html', '', '<xml/>', onSubmit);
+    drawioDialog('/editor/v1.release.html', '', '<xml/>', onSubmit);
+    expect(document.querySelector<HTMLIFrameElement>('.cherry-dialog-iframe')?.src).toBe(
+      new URL('/editor/v1.release.html', window.location.href).href,
+    );
+  });
 });

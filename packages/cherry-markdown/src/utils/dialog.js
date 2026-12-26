@@ -101,20 +101,19 @@ const dialog = {
     if (!iframeSrc) {
       return;
     }
-    let expectedOrigin;
+    let iframeUrl;
     try {
-      expectedOrigin = new URL(iframeSrc, window.location.href).origin;
+      iframeUrl = new URL(iframeSrc, window.location.href);
     } catch {
       return;
     }
-    this.iframeOrigin = expectedOrigin;
+    this.iframeOrigin = iframeUrl.origin;
     this.onSubmit = onSubmit;
     this.onReady = onReady;
 
     if (this.dom) {
-      const test = new RegExp(`${iframeSrc}$`, 'i');
-      if (!test.test(this.iframeDom.src)) {
-        this.iframeDom.src = iframeSrc;
+      if (this.iframeDom.src !== iframeUrl.href) {
+        this.iframeDom.src = iframeUrl.href;
       }
       this.open();
       return;
@@ -150,7 +149,7 @@ const dialog = {
       }
     });
     // 构造页面元素
-    this.iframeDom = createElement('iframe', 'cherry-dialog-iframe', { src: iframeSrc, style: iframeStyle });
+    this.iframeDom = createElement('iframe', 'cherry-dialog-iframe', { src: iframeUrl.href, style: iframeStyle });
     this.dom = createElement('div', 'cherry-dialog', {
       style: [
         'z-index:9999',
