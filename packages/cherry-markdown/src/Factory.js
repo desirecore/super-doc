@@ -72,12 +72,15 @@ function filterOptions(options, whiteList, propTypes) {
   return filteredOptions;
 }
 
+/**
+ * @returns {import('~types/syntax').CustomSyntaxConstructor}
+ */
 export function createSyntaxHook(name, type, options) {
   const BaseClass = type === HOOKS_TYPE_LIST.PAR ? ParagraphBase : SyntaxBase;
   const optionsWhiteList = ['beforeMakeHtml', 'makeHtml', 'afterMakeHtml', 'rule', 'test'];
   const filteredOptions = filterOptions(options, optionsWhiteList, 'function');
   const paragraphConfig = { needCache: options.needCache, defaultCache: options.defaultCache };
-  return class CustomSyntax extends BaseClass {
+  class CustomSyntax extends BaseClass {
     static HOOK_NAME = name;
 
     constructor(editorConfig = {}) {
@@ -124,7 +127,9 @@ export function createSyntaxHook(name, type, options) {
       }
       return super.rule(...args);
     }
-  };
+  }
+  // TypeScript 4 does not preserve the inherited static and instance members of this dynamic superclass.
+  return /** @type {import('~types/syntax').CustomSyntaxConstructor} */ (/** @type {unknown} */ (CustomSyntax));
 }
 
 export function createMenuHook(name, options) {

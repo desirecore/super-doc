@@ -162,8 +162,7 @@ export default {
   medium: '中',
   large: '大',
   superLarge: '特大',
-  detailDefaultContent:
-    'クリックして展開\n内容\n++- デフォルトで展開\n内容\n++ デフォルトで折りたたむ\n内容',
+  detailDefaultContent: 'クリックして展開\n内容\n++- デフォルトで展開\n内容\n++ デフォルトで折りたたむ\n内容',
   inlineCode: 'インラインコード',
   codeBlock: 'コードブロック',
   inlineMath: 'インライン数式',

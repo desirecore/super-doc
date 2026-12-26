@@ -153,8 +153,9 @@ const options = {
           const namedExports = exports.filter((name) => name !== 'default');
           const defaultName = options.name || 'Cherry';
           const source = [
-            `import ${defaultName}, { ${namedExports.join(', ')} } from "./types/${entryFileBase}";`,
+            `import ${defaultName}, { ${namedExports.join(', ')} } from "./types/${entryFileBase}.js";`,
             `export { ${namedExports.join(', ')} };`,
+            'export type { CherryOptions } from "./types/public/cherry.js";',
             `export default ${defaultName};`,
           ].join('\n');
           this.emitFile({

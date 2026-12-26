@@ -34,3 +34,7 @@ jobs:
 
       - name: Build
         run: yarn build
+
+      - name: Verify published custom syntax declarations
+        if: matrix.node-version == '20.x'
+        run: ./node_modules/.bin/tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2020 --skipLibCheck packages/cherry-markdown/test/types/custom-syntax-consumer.mts
