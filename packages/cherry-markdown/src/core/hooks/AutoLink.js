@@ -15,7 +15,42 @@
  */
 import SyntaxBase from '@/core/SyntaxBase';
 import { escapeHTMLSpecialCharOnce as $e, encodeURIOnce } from '@/utils/sanitize';
-import { compileRegExp, EMAIL, EMAIL_INLINE, URL_INLINE_NO_SLASH, URL, URL_NO_SLASH, URL_INLINE } from '@/utils/regexp';
+import {
+  compileRegExp,
+  EMAIL,
+  EMAIL_INLINE,
+  URL_INLINE_NO_SLASH,
+  URL as URL_REGEXP,
+  URL_NO_SLASH,
+  URL_INLINE,
+} from '@/utils/regexp';
+
+const CJK_LINK_BREAK = /[，。！？；：、（）【】《》「」『』]/;
+
+/**
+ * Locate sentence punctuation after the authority of a bare HTTP(S) link.
+ * Preserve valid internationalized hosts, userinfo, and ports.
+ * @param {string} protocol
+ * @param {string} address
+ * @returns {number}
+ */
+function findCjkUrlBoundary(protocol, address) {
+  if (!CJK_LINK_BREAK.test(address)) return -1;
+
+  let authorityEnd = 0;
+  try {
+    const parsed = new URL(`${protocol}${address}`);
+    if (parsed.host) {
+      authorityEnd = (address.match(/^\/\/[^/?#]*/) || [''])[0].length;
+    }
+  } catch {
+    // A punctuation mark may itself make the authority invalid. In that case,
+    // consider it a boundary and let the existing link validation check the result.
+  }
+
+  const boundary = address.slice(authorityEnd).search(CJK_LINK_BREAK);
+  return boundary < 0 ? -1 : authorityEnd + boundary;
+}
 
 export default class AutoLink extends SyntaxBase {
   static HOOK_NAME = 'autoLink';
@@ -120,7 +155,7 @@ export default class AutoLink extends SyntaxBase {
     return str.replace(this.RULE.reg, (match, left, protocol, _address, right, index, str) => {
       // 数字实体字符系临时处理方法，详情参见HTMLBlock注释
       // maybe a html attr, skip it
-      const address = _address?.replace(/CHERRYFLOWSESSIONCURSOR/g, '');
+      let address = _address?.replace(/CHERRYFLOWSESSIONCURSOR/g, '');
       if (
         // ((left !== '<' || left !== '&#60;') && (right !== '>' || right !== '&#62;')) ||
         this.isLinkInHtmlAttribute(str, index, protocol.length + address.length) ||
@@ -137,6 +172,15 @@ export default class AutoLink extends SyntaxBase {
         prefix = left;
         suffix = right;
         isWrappedByBracket = false;
+      }
+      // Bare HTTP(S) links in Chinese prose stop before the sentence punctuation.
+      // Explicit <...> links have their own boundary and must retain their original URL.
+      if (!isWrappedByBracket && ($protocol === 'http:' || $protocol === 'https:')) {
+        const boundary = findCjkUrlBoundary($protocol, address);
+        if (boundary >= 0) {
+          suffix = address.slice(boundary) + suffix;
+          address = address.slice(0, boundary);
+        }
       }
       // not a valid address
       // 不被尖括号包裹，不带协议头，且不以www.开头的不识别
@@ -176,7 +220,7 @@ export default class AutoLink extends SyntaxBase {
               return `<a href="mailto:${encodeURIOnce(address)}" ${this.target} ${this.rel}>${$e(address)}</a>`;
             }
             // 可识别任意协议的URL，或不以斜杠开头的URL
-            if (URL.test(address) || URL_NO_SLASH.test(address)) {
+            if (URL_REGEXP.test(address) || URL_NO_SLASH.test(address)) {
               return this.renderLink(address);
             }
             // 其他非法
@@ -184,7 +228,7 @@ export default class AutoLink extends SyntaxBase {
           }
         default:
           // 协议头不为空时的非法URL
-          if (!URL.test(address)) {
+          if (!URL_REGEXP.test(address)) {
             return match;
           }
           // TODO: Url Validator

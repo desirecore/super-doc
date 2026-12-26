@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import CherryEngine, { enqueueMermaidRender } from '../../src/index.engine.core';
 import MermaidCodeEngine from '../../src/addons/cherry-code-block-mermaid-plugin';
 import WysiwygEditor from '../../src/WysiwygEditor';
+import Previewer from '../../src/Previewer';
+import LazyLoadImg from '../../src/utils/lazyLoadImg';
 
 const markdown = (source = 'graph TD; A-->B') => `\`\`\`mermaid\n${source}\n\`\`\``;
 
@@ -63,6 +65,70 @@ describe('MermaidCodeEngine', () => {
     expect(callback.mock.calls[0][1]).toContain('<svg');
   });
 
+  it('replaces a completed diagram in the hidden preview cache before opening the preview', async () => {
+    vi.stubGlobal('BUILD_ENV', 'production');
+    let resolveRender: (value: { svg: string }) => void = () => undefined;
+    const mermaid = createMermaid(
+      vi.fn(
+        () =>
+          new Promise<{ svg: string }>((resolve) => {
+            resolveRender = resolve;
+          }),
+      ),
+    );
+    const { engine } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const $cherry = engine.$cherry;
+    const wrapper = document.createElement('section');
+    const previewerDom = document.createElement('div');
+    previewerDom.classList.add('cherry-previewer--hidden');
+    wrapper.appendChild(previewerDom);
+    document.body.appendChild(wrapper);
+    $cherry.wrapperDom = wrapper;
+    $cherry.getInstanceId = () => 'mermaid-hidden-preview';
+    $cherry.$event = { emit: vi.fn() };
+    const previewer = new Previewer({ $cherry, previewerDom });
+    previewer.lazyLoadImg = new LazyLoadImg({ noLoadImgNum: 0 }, previewer);
+    $cherry.previewer = previewer;
+
+    try {
+      const source = `${markdown()}\n\n![image](https://example.test/preview.png)\n\nOther content`;
+      // Initial document rendering can be repeated before the queued diagram starts.
+      engine.makeHtml(source);
+      previewer.update(engine.makeHtml(source));
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
+      expect(previewerDom.querySelector('figure')).toBeNull();
+      expect(previewer.options.previewerCache.html).toContain('data-type="mermaid"');
+      expect(previewer.options.previewerCache.html).toContain('data-src="https://example.test/preview.png"');
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      resolveRender({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>rendered diagram</text></svg>' });
+      await flush();
+      expect(previewer.options.previewerCache.html).toContain('<svg');
+      expect(previewer.options.previewerCache.html).toContain('rendered diagram');
+      expect(previewer.options.previewerCache.html).toContain('data-src="https://example.test/preview.png"');
+      expect(previewer.options.previewerCache.html).toContain('Other content');
+
+      // getHtml() in WYSIWYG may ask the engine to render without replacing the preview cache.
+      const cachedHtml = previewer.options.previewerCache.html;
+      engine.makeHtml(markdown('other diagram'));
+      await flush();
+      resolveRender({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>other diagram</text></svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(2);
+      expect(previewer.options.previewerCache.html).toBe(cachedHtml);
+
+      previewer.previewOnly();
+      expect(previewerDom.querySelector('figure[data-type="mermaid"] svg')?.textContent).toBe('rendered diagram');
+      expect(previewerDom.querySelector('img')?.getAttribute('data-src')).toBe('https://example.test/preview.png');
+      expect(previewerDom.textContent).toContain('Other content');
+    } finally {
+      previewer.destroy();
+      engine.destroy();
+      wrapper.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('prefers an explicit Mermaid module over a competing global API', async () => {
     const explicit = createMermaid();
     const global = createMermaid();
@@ -97,6 +163,93 @@ describe('MermaidCodeEngine', () => {
     expect(html).toContain('data-type="mermaid"');
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback.mock.calls[0][1]).toContain('data-type="mermaid"');
+  });
+
+  it('reschedules pending diagram cache entries when a newer render supersedes them', async () => {
+    const resolves: Array<(value: { svg: string }) => void> = [];
+    const mermaid = createMermaid(vi.fn(() => new Promise<{ svg: string }>((resolve) => resolves.push(resolve))));
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = `${markdown('same')}\n\n${markdown('same')}`;
+    try {
+      engine.makeHtml(source);
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(2);
+      expect(callback).not.toHaveBeenCalled();
+
+      resolves.shift()?.({ svg: '<svg>stale</svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(2);
+      expect(callback).not.toHaveBeenCalled();
+      resolves.shift()?.({ svg: '<svg>latest one</svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(3);
+      expect(callback).not.toHaveBeenCalled();
+      resolves.shift()?.({ svg: '<svg>latest two</svg>' });
+      await flush();
+
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(callback).toHaveBeenCalledTimes(1);
+      const finalHtml = callback.mock.calls[0][1];
+      expect(finalHtml).toContain('<svg>latest one</svg>');
+      expect(finalHtml).toContain('<svg>latest two</svg>');
+      expect(finalHtml).not.toContain('stale');
+      const cachedHtml = engine.makeHtml(source);
+      expect(cachedHtml).toContain('<svg>latest one</svg>');
+      expect(cachedHtml).toContain('<svg>latest two</svg>');
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(mermaid.render).toHaveBeenCalledTimes(3);
+    } finally {
+      engine.destroy();
+      resolves.forEach((resolve) => resolve({ svg: '<svg/> ' }));
+      await flush();
+    }
+  });
+
+  it('reschedules a pending diagram in a blockquote for the latest render', async () => {
+    const mermaid = createMermaid();
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = markdown()
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n');
+    try {
+      engine.makeHtml(source);
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][1]).toContain('<svg');
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('continues to cache a Mermaid fallback once asynchronous rendering has settled with an error', async () => {
+    const mermaid = createMermaid(
+      vi.fn(async () => {
+        throw new Error('fixture Mermaid error');
+      }),
+    );
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = markdown('invalid diagram');
+    try {
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
+      await flush();
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(callback.mock.calls[0][1]).toContain('data-type="codeBlock"');
+      expect(engine.makeHtml(source)).toContain('data-type="codeBlock"');
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(2);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('renders identical Mermaid fences independently', async () => {

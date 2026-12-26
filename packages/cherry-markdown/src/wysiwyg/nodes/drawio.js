@@ -10,7 +10,7 @@
  * The remark plugin merges these into a single cherryDrawio MDAST node.
  */
 import { $nodeSchema, $command, $remark, $view } from '@milkdown/kit/utils';
-import { visit, SKIP } from 'unist-util-visit';
+import { visit } from 'unist-util-visit';
 import { drawioDialog } from '@/utils/dialog';
 
 const NODE_NAME = 'cherry_drawio';
@@ -46,52 +46,55 @@ function remarkCherryDrawio() {
 }
 
 /**
- * Scan paragraph children for image + text("{data-type=drawio ...}") patterns
- * and merge them into cherryDrawio MDAST nodes.
+ * Scan container children for image + text("{data-type=drawio ...}") patterns
+ * and merge them into cherryDrawio MDAST nodes, including heading and nested inline formatting.
  */
 function transformDrawioNodes(tree) {
-  visit(tree, 'paragraph', (node) => {
-    if (!node.children) return;
+  visit(
+    tree,
+    /** @param {any} node */ (node) => {
+      if (!Array.isArray(node.children)) return;
 
-    const newChildren = [];
-    let changed = false;
-    let i = 0;
+      const newChildren = [];
+      let changed = false;
+      let i = 0;
 
-    while (i < node.children.length) {
-      const child = node.children[i];
-      const next = node.children[i + 1];
+      while (i < node.children.length) {
+        const child = node.children[i];
+        const next = node.children[i + 1];
 
-      // Case: image node followed by text starting with "{data-type=drawio"
-      if (child.type === 'image' && next && next.type === 'text' && /^\{data-type=drawio\s/.test(next.value)) {
-        const xmlMatch = next.value.match(/^\{data-type=drawio\s+data-xml=([^}]+)\}/);
-        if (xmlMatch) {
-          newChildren.push({
-            type: MDAST_TYPE,
-            desc: child.alt || '',
-            base64: child.url || '',
-            xmlData: xmlMatch[1],
-          });
-          // Preserve any text after the closing }
-          const remaining = next.value.slice(xmlMatch[0].length);
-          if (remaining) {
-            newChildren.push({ type: 'text', value: remaining });
+        // Case: image node followed by text starting with "{data-type=drawio"
+        if (child.type === 'image' && next && next.type === 'text' && /^\{data-type=drawio\s/.test(next.value)) {
+          const xmlMatch = next.value.match(/^\{data-type=drawio\s+data-xml=([^}]+)\}/);
+          if (xmlMatch) {
+            newChildren.push({
+              type: MDAST_TYPE,
+              desc: child.alt || '',
+              base64: child.url || '',
+              xmlData: xmlMatch[1],
+            });
+            // Preserve any text after the closing }
+            const remaining = next.value.slice(xmlMatch[0].length);
+            if (remaining) {
+              newChildren.push({ type: 'text', value: remaining });
+            }
+            i += 2;
+            changed = true;
+            continue;
           }
-          i += 2;
-          changed = true;
-          continue;
         }
+
+        newChildren.push(child);
+        i += 1;
       }
 
-      newChildren.push(child);
-      i++;
-    }
+      if (changed) {
+        node.children = newChildren;
+      }
 
-    if (changed) {
-      node.children = newChildren;
-    }
-
-    return SKIP;
-  });
+      // Continue traversing the updated children to discover nested inline diagrams.
+    },
+  );
 }
 
 export const remarkDrawioPlugin = $remark('remarkCherryDrawio', () => remarkCherryDrawio);

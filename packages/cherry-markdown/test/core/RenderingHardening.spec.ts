@@ -27,6 +27,54 @@ describe('rendering hardening', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps the complete authority and breaks bare HTTP(S) links at Chinese sentence punctuation', () => {
+    const engine = createEngine();
+    for (const punctuation of '，。！？；：、（）【】《》「」『』') {
+      const markdown = `查看 https://example.com/条款${punctuation}后续说明`;
+      const host = parse(engine.makeHtml(markdown));
+      const link = host.querySelector('a');
+      expect(decodeURI(link?.getAttribute('href') ?? '')).toBe('https://example.com/条款');
+      expect(host.textContent).toContain(`条款${punctuation}后续说明`);
+    }
+    const host = parse(
+      engine.makeHtml('https://user，name@example.com:8443/terms，说明 HTTPS://münich.example/条款。说明'),
+    );
+    expect([...host.querySelectorAll('a')].map((link) => decodeURI(link.getAttribute('href') ?? ''))).toEqual([
+      'https://user，name@example.com:8443/terms',
+      'https://münich.example/条款',
+    ]);
+  });
+
+  it('does not split explicit, percent-encoded, non-HTTP or existing links at Chinese punctuation', () => {
+    const engine = createEngine();
+    const cases = [
+      ['[条款](https://example.com/甲，乙。丙)', 'https://example.com/甲，乙。丙'],
+      ['<https://example.com/甲，乙。丙>', 'https://example.com/甲，乙。丙'],
+      ['[条款][ref]\n\n[ref]: https://example.com/甲，乙', 'https://example.com/甲，乙'],
+      ['https://example.com/甲%EF%BC%8C乙', 'https://example.com/甲，乙'],
+      ['https://example.com/中文/日本語/한글/🙂?q=取消#费用', 'https://example.com/中文/日本語/한글/🙂?q=取消#费用'],
+      ['https://example.com/terms?q=a,b;d&lang=en#part', 'https://example.com/terms?q=a,b;d&lang=en#part'],
+      ['ftp://example.com/甲，乙', 'ftp://example.com/甲，乙'],
+      ['<a href="https://example.com/甲，乙">https://example.com/甲，乙</a>', 'https://example.com/甲，乙'],
+    ];
+    for (const [markdown, expected] of cases) {
+      const host = parse(engine.makeHtml(markdown));
+      expect([...host.querySelectorAll('a')].map((link) => decodeURI(link.getAttribute('href') ?? ''))).toEqual([
+        expected,
+      ]);
+    }
+    const bareDomain = parse(engine.makeHtml('www.example.com/甲，乙'));
+    expect(bareDomain.querySelectorAll('a')).toHaveLength(0);
+    expect(bareDomain.textContent).toContain('www.example.com/甲，乙');
+    const codes = parse(
+      engine.makeHtml('`https://example.com/terms，说明`\n\n```text\nhttps://example.com/terms，说明\n```'),
+    );
+    expect(codes.querySelectorAll('a')).toHaveLength(0);
+    const unsafe = engine.makeHtml('https://example.com/terms，<script>alert(1)</script>');
+    expect(parse(unsafe).querySelector('a')?.getAttribute('href')).toBe('https://example.com/terms');
+    expect(parse(unsafe).querySelector('script')).toBeNull();
+  });
+
   it('resolves nested URL cache entries completely and leaves cyclic entries unresolved', () => {
     const url = 'https://example.com/nested?test=1';
     const inner = UrlCache.set(url);

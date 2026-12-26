@@ -507,6 +507,8 @@ export default class CodeBlock extends ParagraphBase {
       const $oldLang = $lang;
       $lang = this.formatLang($lang);
       if (this.isInternalCustomLangCovered($lang)) {
+        const pendingMermaidRenderers = $lang === 'mermaid' ? this.$engine.asyncRenderHandler?.pendingRenderers : null;
+        const pendingCount = pendingMermaidRenderers?.size ?? 0;
         cacheCode = this.parseCustomLanguage($lang, $code, {
           lines,
           sign,
@@ -517,8 +519,12 @@ export default class CodeBlock extends ParagraphBase {
           mermaidAlignClass,
         });
         if (cacheCode && cacheCode !== '') {
+          // Mermaid's pending fallback belongs only to this render. Persisting it would bypass
+          // the next render's async registration after Engine invalidates the old render version.
+          // Its settled result is cached through updateCache instead.
+          const awaitingMermaid = pendingMermaidRenderers && pendingMermaidRenderers.size > pendingCount;
           // echarts渲染的场景不再缓存，因为缓存后无法触发echarts渲染
-          if (!/^\s*echarts\s*$/.test($lang)) {
+          if (!awaitingMermaid && !/^\s*echarts\s*$/.test($lang)) {
             this.$codeCache(sign, cacheCode);
           }
           return this.getCacheWithSpace(this.pushCache(cacheCode, sign, lines), match);

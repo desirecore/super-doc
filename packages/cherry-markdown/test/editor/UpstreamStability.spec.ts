@@ -179,6 +179,19 @@ describe('preview lifecycle upstream regressions', () => {
     return new Previewer({ $cherry, previewerDom } as any);
   };
 
+  const mockScrollRange = (previewer: Previewer, maxTop: number) => {
+    const container = previewer.getDom();
+    Object.defineProperties(container, {
+      scrollHeight: { value: maxTop + 100, configurable: true },
+      clientHeight: { value: 100, configurable: true },
+    });
+    const scroll = vi.fn((options: ScrollToOptions) => {
+      container.scrollTop = Math.min(maxTop, Math.max(0, options.top ?? 0));
+    });
+    container.scrollTo = scroll;
+    return { container, scroll };
+  };
+
   it('preserves actual DOM nodes through repeated mobile preview toggles', () => {
     const previewer = createPreviewer();
     const node = document.createElement('p');
@@ -203,6 +216,62 @@ describe('preview lifecycle upstream regressions', () => {
     previewer.destroy();
     vi.runAllTimers();
     expect(task).not.toHaveBeenCalled();
+  });
+
+  it('bounds synchronized preview scrolling at the top and bottom', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const { container, scroll } = mockScrollRange(previewer, 400);
+    previewer.$scrollAnimation(-62);
+    vi.advanceTimersByTime(500);
+    expect(container.scrollTop).toBe(0);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(previewer.animation.timer).toBe(0);
+
+    previewer.$scrollAnimation(800);
+    vi.advanceTimersByTime(1000);
+    expect(container.scrollTop).toBe(400);
+    expect(previewer.animation.timer).toBe(0);
+
+    previewer.$scrollAnimation(128);
+    vi.advanceTimersByTime(1000);
+    expect(container.scrollTop).toBe(128);
+    expect(previewer.animation.timer).toBe(0);
+    previewer.destroy();
+  });
+
+  it('stops synchronized scrolling if the preview cannot move', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const { scroll } = mockScrollRange(previewer, 400);
+    scroll.mockImplementation(() => {});
+    previewer.$scrollAnimation(200);
+    vi.advanceTimersByTime(500);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(previewer.animation.timer).toBe(0);
+    expect(previewer.disableScrollListener).toBe(false);
+    previewer.destroy();
+  });
+
+  it('lets a directory jump supersede a pending synchronized preview animation', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const { container, scroll } = mockScrollRange(previewer, 400);
+    const anchor = document.createElement('h2');
+    anchor.id = 'target';
+    container.append(anchor);
+    vi.spyOn(previewer, 'getDomCanScroll').mockReturnValue(container);
+    vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 250, 20, 20));
+    previewer.$scrollAnimation(120);
+    expect(previewer.animation.timer).toBeTruthy();
+
+    expect(previewer.scrollToId('target')).toBe(true);
+    expect(previewer.animation.timer).toBe(0);
+    expect(scroll).toHaveBeenCalledExactlyOnceWith({ top: 240, left: 0, behavior: 'smooth' });
+    expect(container.scrollTop).toBe(240);
+    vi.advanceTimersByTime(100);
+    expect(scroll).toHaveBeenCalledTimes(1);
+    previewer.destroy();
   });
 
   it('cancels delayed anchor correction and removes its scroll listener on teardown', () => {
