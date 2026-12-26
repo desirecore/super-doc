@@ -16,6 +16,21 @@ function sameUri(left: vscode.Uri | undefined, right: vscode.Uri | undefined): b
   return left?.toString() === right?.toString();
 }
 
+export function isPreviewEditEnabled(
+  targetEditor: vscode.TextEditor | undefined,
+  activeEditor: vscode.TextEditor | undefined,
+  panelActive: boolean,
+  visibleEditors: readonly vscode.TextEditor[],
+): boolean {
+  const document = targetEditor?.document;
+  if (!document || document.isClosed || document.languageId !== 'markdown') return false;
+  if (activeEditor) {
+    return activeEditor.document.languageId === 'markdown' && sameUri(activeEditor.document.uri, document.uri);
+  }
+  // Focusing the preview clears activeTextEditor even though its Markdown editor is still visible.
+  return panelActive && visibleEditors.some((editor) => sameUri(editor.document.uri, document.uri));
+}
+
 function uriDirectory(uri: vscode.Uri): vscode.Uri {
   return uri.with({ path: path.posix.dirname(uri.path), query: '', fragment: '' });
 }
@@ -80,7 +95,9 @@ class CherryMarkdownPreview implements vscode.Disposable {
     this.panel.onDidDispose(() => this.resetPanel(), undefined, this.context.subscriptions);
     this.panel.onDidChangeViewState(
       ({ webviewPanel }) => {
-        if (webviewPanel.visible && this.webviewReady) void this.postEditorState('editor-change');
+        if (webviewPanel.visible && this.webviewReady) {
+          void this.postEditorState('editor-change').then(() => this.postEditState());
+        }
       },
       undefined,
       this.context.subscriptions,
@@ -111,9 +128,7 @@ class CherryMarkdownPreview implements vscode.Disposable {
       switch (message.type) {
         case 'ready':
           this.webviewReady = true;
-          void this.postEditorState('editor-init').then(() =>
-            this.postMessage({ cmd: this.isEditEnabled() ? 'enable-edit' : 'disable-edit', data: {} }),
-          );
+          void this.postEditorState('editor-init').then(() => this.postEditState());
           return;
         case 'preview-scroll':
           this.revealEditorLine(message.data);
@@ -170,16 +185,20 @@ class CherryMarkdownPreview implements vscode.Disposable {
       }
       return;
     }
-    if (this.panel) await this.postMessage({ cmd: 'disable-edit', data: {} });
+    if (this.panel) await this.postEditState();
   }
 
   private isEditEnabled(): boolean {
-    const active = vscode.window.activeTextEditor;
-    return Boolean(
-      active?.document.languageId === 'markdown' &&
-      this.targetEditor &&
-      sameUri(active.document.uri, this.targetEditor.document.uri),
+    return isPreviewEditEnabled(
+      this.targetEditor,
+      vscode.window.activeTextEditor,
+      this.panel?.active ?? false,
+      vscode.window.visibleTextEditors,
     );
+  }
+
+  private async postEditState(): Promise<void> {
+    await this.postMessage({ cmd: this.isEditEnabled() ? 'enable-edit' : 'disable-edit', data: {} });
   }
 
   private async handleDocumentChange(event: vscode.TextDocumentChangeEvent): Promise<void> {
