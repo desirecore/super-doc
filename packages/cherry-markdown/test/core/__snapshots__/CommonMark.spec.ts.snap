@@ -111,7 +111,7 @@ exports[`engine > CommonMark-22 1`] = `
 `;
 
 exports[`engine > CommonMark-23 1`] = `
-"<p data-sign="4ab471c525f58f6f9ec2a967db92086fcce7ac770cf08f419f51ae31c5acc1c41" data-type="p" data-lines="1"><a href="/bar\\*" title="ti*tle">foo</a></p>
+"<p data-sign="aae88cfa6b0fd23f63e4f96fe270d5edce8498b307df9349d0e60e358caf81cb1" data-type="p" data-lines="1"><a href="/bar%5C*" title="ti*tle">foo</a></p>
 
 <p data-sign="br2" data-type="br" data-lines="2">&nbsp;</p>
 "
@@ -1381,7 +1381,7 @@ exports[`engine > CommonMark-201 1`] = `
 `;
 
 exports[`engine > CommonMark-202 1`] = `
-"<p data-sign="4af2670b57527aebbd28ec0675b79ee034b5e17b85470eaded6df9713efe26e91" data-type="p" data-lines="1"><a href="/url\\bar\\*baz" title="foo\\bar\\baz">foo</a></p>
+"<p data-sign="2f7b1ffb051151743132e1676485d0d6be54928e05d229161a3b3f9d3045d87b1" data-type="p" data-lines="1"><a href="/url%5Cbar%5C*baz" title="foo\\bar\\baz">foo</a></p>
 "
 `;
 
@@ -1405,7 +1405,7 @@ exports[`engine > CommonMark-205 1`] = `
 `;
 
 exports[`engine > CommonMark-206 1`] = `
-"<p data-sign="ada8e5ebc1295649b74c843b13bb21a993b96446c529f2b8826464bde42973bb1" data-type="p" data-lines="1"><a href="/φου">αγω</a></p>
+"<p data-sign="c78ca454cb76d0d04b232e968d0f9d3632081669de217c860d987634ba4e33691" data-type="p" data-lines="1"><a href="/%CF%86%CE%BF%CF%85">αγω</a></p>
 "
 `;
 
@@ -2925,32 +2925,32 @@ exports[`engine > CommonMark-494 1`] = `
 `;
 
 exports[`engine > CommonMark-495 1`] = `
-"<p data-sign="1f137dbb12625e23630ed16439e72bd3223cc85a3c504540c241f01dc9e813791" data-type="p" data-lines="1"><a href="%5C(foo%5C)">link</a></p>
+"<p data-sign="1f137dbb12625e23630ed16439e72bd3223cc85a3c504540c241f01dc9e813791" data-type="p" data-lines="1"><a href="(foo)">link</a></p>
 "
 `;
 
 exports[`engine > CommonMark-496 1`] = `
-"<p data-sign="80e3163b40b57ec9c4bf4f1f13f7ad049f89bd3ef90d8ee858bb6cd3618fadf31" data-type="p" data-lines="1"><a href="foo(and(bar">link</a>))</p>
+"<p data-sign="80e3163b40b57ec9c4bf4f1f13f7ad049f89bd3ef90d8ee858bb6cd3618fadf31" data-type="p" data-lines="1"><a href="foo(and(bar))">link</a></p>
 "
 `;
 
 exports[`engine > CommonMark-497 1`] = `
-"<p data-sign="5648104e5a9795814fcc2953f2bee0489e021ff1d5be3c0e329cd351fccbdf981" data-type="p" data-lines="1"><a href="foo(and(bar">link</a>)</p>
+"<p data-sign="5648104e5a9795814fcc2953f2bee0489e021ff1d5be3c0e329cd351fccbdf981" data-type="p" data-lines="1">[link](foo(and(bar))</p>
 "
 `;
 
 exports[`engine > CommonMark-498 1`] = `
-"<p data-sign="b3d809ad8e9632bce8956e4766d6aa210db3202ad2b5d0eef0f10c46cc0015b91" data-type="p" data-lines="1"><a href="foo%5C(and%5C(bar%5C">link</a>)</p>
+"<p data-sign="b3d809ad8e9632bce8956e4766d6aa210db3202ad2b5d0eef0f10c46cc0015b91" data-type="p" data-lines="1"><a href="foo(and(bar)">link</a></p>
 "
 `;
 
 exports[`engine > CommonMark-499 1`] = `
-"<p data-sign="50645de21dd905d2c15114b8407a773ec2b9409188812e6005056652ab750f131" data-type="p" data-lines="1"><a href="<foo(and(bar">link</a>&gt;)</p>
+"<p data-sign="50645de21dd905d2c15114b8407a773ec2b9409188812e6005056652ab750f131" data-type="p" data-lines="1">[link](&lt;foo(and(bar)&gt;)</p>
 "
 `;
 
 exports[`engine > CommonMark-500 1`] = `
-"<p data-sign="5a3ca225d2dda48261d7a72b41c2266dc16edf511324ac24bf236db5e85e56511" data-type="p" data-lines="1"><a href="foo%5C">link</a>:)</p>
+"<p data-sign="5a3ca225d2dda48261d7a72b41c2266dc16edf511324ac24bf236db5e85e56511" data-type="p" data-lines="1"><a href="foo)%5C:">link</a></p>
 "
 `;
 
@@ -2990,7 +2990,7 @@ exports[`engine > CommonMark-507 1`] = `
 `;
 
 exports[`engine > CommonMark-508 1`] = `
-"<p data-sign="2c0ec2650b82e2fd4da5abb2f7ef21487dce341ee76b33416caf5834cf48543b1" data-type="p" data-lines="1"><a href="/url" title="title and title">link</a></p>
+"<p data-sign="2c0ec2650b82e2fd4da5abb2f7ef21487dce341ee76b33416caf5834cf48543b1" data-type="p" data-lines="1">[link](/url "title "and" title")</p>
 "
 `;
 

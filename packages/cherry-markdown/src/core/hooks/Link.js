@@ -15,7 +15,13 @@
  */
 import SyntaxBase from '@/core/SyntaxBase';
 import { escapeHTMLSpecialChar as _e, isValidScheme, encodeURIOnce } from '@/utils/sanitize';
-import { compileRegExp, isLookbehindSupported } from '@/utils/regexp';
+import {
+  compileRegExp,
+  isLookbehindSupported,
+  LINK_DESTINATION_RULE,
+  LINK_TITLE_RULE,
+  processShortLines,
+} from '@/utils/regexp';
 import { replaceLookbehind } from '@/utils/lookbehind-replace';
 import UrlCache from '@/UrlCache';
 
@@ -78,14 +84,17 @@ export default class Link extends SyntaxBase {
     } else if (this.target) {
       attrs += ` ${this.target}`;
     }
-    let processedURL = link.trim().replace(/~1D/g, '~D'); // 还原替换的$符号
+    let processedURL = link
+      .trim()
+      .replace(/~1D/g, '~D')
+      .replace(/\\([\[\]()])/g, '$1'); // 还原替换的$符号
     const processedText = coreText.replace(/~1D/g, '~D'); // 还原替换的$符号
     // text可能是html标签，依赖htmlBlock进行处理
-    if (isValidScheme(processedURL)) {
+    if (isValidScheme(UrlCache.get(processedURL) ?? processedURL)) {
       processedURL = this.$engine.urlProcessor(processedURL, 'link');
       // urlProcessor is an extension point and may rewrite an otherwise safe URL.
       // Validate the post-processed value before it reaches href.
-      if (!isValidScheme(processedURL)) {
+      if (!isValidScheme(UrlCache.get(processedURL) ?? processedURL)) {
         return `${leadingChar + extraLeadingChar}<span>${text}</span>`;
       }
       processedURL = encodeURIOnce(processedURL);
@@ -104,6 +113,10 @@ export default class Link extends SyntaxBase {
   }
 
   makeHtml(str) {
+    return processShortLines(str, this.renderLinks.bind(this));
+  }
+
+  renderLinks(str) {
     let $str = str.replace(this.RULE.reg, (match) => {
       return match.replace(/~D/g, '~1D');
     });
@@ -127,16 +140,8 @@ export default class Link extends SyntaxBase {
         '\\[([^\\n]*?)\\]', // ?<text>
         '[ \\t]*', // any spaces
         '\\(',
-        /**
-         * allow double quotes
-         * e.g.
-         * [link](") ⭕️ valid
-         * [link]("") ⭕️ valid
-         * [link](()) ⭕️ valid
-         * [link](" ") ❌ invalid
-         */
-        '((?:[^\\s()]*\\([^\\s()]*\\)[^\\s()]*)+|[^\\s)]+)', // ?<link> url
-        '(?:[ \\t]((?:".*?")|(?:\'.*?\')))?', // ?<title> optional
+        LINK_DESTINATION_RULE,
+        LINK_TITLE_RULE,
         '\\)',
         '(\\{target\\s*=\\s*(_blank|_parent|_self|_top)\\})?',
       ].join(''),

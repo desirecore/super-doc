@@ -16,7 +16,14 @@
 import SyntaxBase from '@/core/SyntaxBase';
 import { escapeHTMLSpecialCharOnce as $e, encodeURIOnce } from '@/utils/sanitize';
 import imgAltHelper from '@/utils/image';
-import { compileRegExp, isLookbehindSupported, NOT_ALL_WHITE_SPACES_INLINE } from '@/utils/regexp';
+import {
+  compileRegExp,
+  isLookbehindSupported,
+  NOT_ALL_WHITE_SPACES_INLINE,
+  LINK_DESTINATION_RULE,
+  LINK_TITLE_RULE,
+  processShortLines,
+} from '@/utils/regexp';
 import { replaceLookbehind } from '@/utils/lookbehind-replace';
 import UrlCache from '@/UrlCache';
 
@@ -112,6 +119,10 @@ export default class Image extends SyntaxBase {
   }
 
   makeHtml(str) {
+    return processShortLines(str, this.renderImages.bind(this));
+  }
+
+  renderImages(str) {
     let $str = str;
     if (this.test($str)) {
       if (isLookbehindSupported()) {
@@ -148,8 +159,8 @@ export default class Image extends SyntaxBase {
         `${
           '(?:' +
           '\\(' +
-          '((?:[^\\s()]*\\([^\\s()]*\\)[^\\s()]*)+|(?:[^"][^\\s]+?))' + // ?<link> url
-          '(?:[ \\t]((?:".*?")|(?:\'.*?\')))?' + // ?<title> optional
+          LINK_DESTINATION_RULE +
+          LINK_TITLE_RULE +
           '\\)' +
           '|' + // or
           '\\[('

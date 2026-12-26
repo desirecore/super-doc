@@ -48,6 +48,7 @@ export default class Engine {
     });
     this.initMath(markdownParams);
     this.$configInit(markdownParams);
+    ParagraphBase.resetCacheCounter();
     this.hookCenter = new HookCenter(hooksConfig, markdownParams, cherry);
     this.hooks = this.hookCenter.getHookList();
     this.asyncRenderHandler = new AsyncRenderHandler(cherry);
@@ -57,6 +58,8 @@ export default class Engine {
     this.hashStrMap = new LRUCache(2000); // 缓存最多2000个哈希值
     this.cachedBigData = {};
     this.urlProcessorMap = {};
+    this.urlCacheDirty = false;
+    this.destroyed = false;
 
     this.markdownParams = markdownParams;
     this.currentStrMd5 = [];
@@ -71,21 +74,37 @@ export default class Engine {
    * 该方法会清空所有缓存，所以降低了该方法的执行频率，1s内最多执行一次
    */
   reMakeHtml() {
+    if (this.destroyed) {
+      return;
+    }
+    this.urlCacheDirty = true;
     if (this.timer) {
       clearTimeout(this.timer);
-      this.timer = null;
     }
     this.timer = setTimeout(() => {
-      this.$cherry.lastMarkdownText = '';
-      this.hashCache.clear();
-      const markdownText = this.$cherry.editor?.editor?.getValue() || '';
+      this.timer = null;
+      this.$clearUrlRenderCache();
+      if (!this.$cherry.previewer) {
+        return;
+      }
+      const markdownText = this.$cherry.getMarkdown?.() ?? this.$cherry.editor?.editor?.getValue() ?? '';
       const html = this.makeHtml(markdownText);
-      this.$cherry.previewer?.refresh(html);
-      this.$cherry.$event.emit('afterChange', {
-        markdownText,
-        html,
-      });
+      this.$cherry.previewer.refresh(html);
+      this.$cherry.$event?.emit('afterChange', { markdownText, html });
     }, 1000);
+  }
+
+  $clearUrlRenderCache() {
+    this.hashCache.clear();
+    this.hooks.paragraph.forEach((hook) => {
+      if (hook instanceof ParagraphBase) {
+        hook.resetCache();
+        // ParagraphBase also stores complete rendered subtrees (e.g. nested blockquotes).
+        hook.cacheData = {};
+        hook.cacheDataMap = [];
+      }
+    });
+    this.urlCacheDirty = false;
   }
 
   urlProcessor(url, srcType) {
@@ -223,6 +242,9 @@ export default class Engine {
   }
 
   destroy() {
+    this.destroyed = true;
+    clearTimeout(this.timer);
+    clearTimeout(this.clearCursorTimer);
     this.asyncRenderHandler.clear();
     this.destroyCallbacks.forEach((callback) => {
       try {
@@ -447,6 +469,10 @@ export default class Engine {
       }
       // 针对无序列表做特殊处理
       if (/\n\s*[-*]$/.test(md)) {
+        // 新列表项刚输入 - 时，不要把光标写入上一行已经闭合的代码块围栏。
+        if (/(?:^|\n)[ \t]*`{3,}[ \t]*\n[ \t]*-$/.test(md)) {
+          return md.replace(/-$/, 'CHERRYFLOWSESSIONCURSOR-');
+        }
         return md.replace(/(\n\s*[-*])$/, 'CHERRYFLOWSESSIONCURSOR$1');
       }
       // 针对表格做特殊处理
@@ -490,6 +516,9 @@ export default class Engine {
    * @returns {string|object} 获取html
    */
   makeHtml(md, returnType = 'string') {
+    if (this.urlCacheDirty) {
+      this.$clearUrlRenderCache();
+    }
     this.$prepareMakeHtml(md);
     // 裸 ~ 只可由引擎生成的占位符使用，避免用户原文命中缓存。每次渲染只保留当前文档数据。
     this.cachedBigData = {};

@@ -14,9 +14,11 @@
  * limitations under the License.
  */
 import ParagraphBase from '@/core/ParagraphBase';
-import { compileRegExp } from '@/utils/regexp';
+import { compileRegExp, LINK_DESTINATION_RULE, LINK_TITLE_RULE, processShortLines } from '@/utils/regexp';
 import { isValidScheme, encodeURIOnce } from '@/utils/sanitize';
 import UrlCache from '@/UrlCache';
+
+const inlineLinkDestination = new RegExp(`^\\(${LINK_DESTINATION_RULE}${LINK_TITLE_RULE}\\)`);
 /**
  * 脚注和引用语法
  * 示例：
@@ -118,9 +120,7 @@ export default class CommentReference extends ParagraphBase {
     // Keep this grammar in lockstep with Link.RULE: empty destinations and
     // destinations containing unquoted whitespace are not consumed by Link,
     // so they must remain eligible for the existing shortcut-reference path.
-    return /^\(((?:[^\s()]*\([^\s()]*\)[^\s()]*)+|[^\s)]+)(?:[ \t]((?:".*?")|(?:'.*?')))?\)/.test(
-      str.slice(destinationStart),
-    );
+    return inlineLinkDestination.test(str.slice(destinationStart));
   }
 
   hasCommentReference(key) {
@@ -251,7 +251,7 @@ export default class CommentReference extends ParagraphBase {
         return lineFeeds.join('');
       });
       // 替换实际引用
-      $str = this.replaceReferences($str);
+      $str = processShortLines($str, this.replaceReferences.bind(this));
       this.$cleanCache();
     }
     return $str;

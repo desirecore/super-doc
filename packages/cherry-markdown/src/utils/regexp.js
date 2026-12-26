@@ -314,3 +314,27 @@ export const getValueWithoutCode = (value = '') =>
       // 把行内代码的符号去掉
       return whole.replace(/[![\]()]/g, '.');
     });
+
+/**
+ * URL atoms have disjoint first characters, avoiding the nested ambiguous
+ * repetitions that caused excessive backtracking in link syntax.
+ */
+export const LINK_DESTINATION_RULE = String.raw`(<[^<>\n]*>|(?:\\.|\((?:\\.|\((?:\\.|[^\s\\()])*\)|[^\s\\()])*\)|[^\s\\()])+)`;
+export const LINK_TITLE_RULE = String.raw`(?:[ \t]("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))?`;
+
+/**
+ * Limit the input to link expressions with potentially many match starts.
+ * Keep unusually long lines intact so other paragraph hooks can still render them.
+ * @param {string} str
+ * @param {(input: string) => string} transform
+ * @param {number} maxLineLength
+ */
+export function processShortLines(str, transform, maxLineLength = 10000) {
+  if (str.length <= maxLineLength) {
+    return transform(str);
+  }
+  return str
+    .split('\n')
+    .map((line) => (line.length <= maxLineLength ? transform(line) : line))
+    .join('\n');
+}

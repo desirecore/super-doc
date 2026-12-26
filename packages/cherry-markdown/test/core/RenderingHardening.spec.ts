@@ -23,6 +23,7 @@ describe('rendering hardening', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -71,6 +72,47 @@ describe('rendering hardening', () => {
     expect(findUnsafeAttributes(html)).toHaveLength(0);
   });
 
+  it('rejects reference-style links rewritten to unsafe URLs', () => {
+    const engine = createEngine({ callback: { urlProcessor: () => 'javascript:alert(1)' } });
+    const html = engine.makeHtml('[Open][ref]\n\n[ref]: https://example.com');
+    expect(parse(html).querySelector('a')).toBeNull();
+  });
+
+  it('invalidates cached link and image markup in nested paragraphs after an async rewrite', () => {
+    vi.useFakeTimers();
+    const callbacks = new Map<string, (value: string) => void>();
+    const engine = createEngine({
+      callback: {
+        urlProcessor: (url, _type, callback) => {
+          callbacks.set(url, callback);
+          return url;
+        },
+      },
+    });
+    const markdown = '- [link](/old-link)\n- ![image](/old-image)\n\n> [quote](/old-quote)';
+    const cherry = engine.$cherry;
+    cherry.getMarkdown = () => markdown;
+    cherry.previewer = { refresh: vi.fn() };
+    cherry.$event = { emit: vi.fn() };
+    const original = engine.makeHtml(markdown);
+    expect(original).toContain('/old-link');
+    expect(original).toContain('/old-image');
+    expect(original).toContain('/old-quote');
+
+    callbacks.get('/old-link')?.('/new-link');
+    callbacks.get('/old-image')?.('/new-image');
+    callbacks.get('/old-quote')?.('/new-quote');
+    vi.advanceTimersByTime(1000);
+
+    expect(cherry.previewer.refresh).toHaveBeenCalledTimes(1);
+    const updated = cherry.previewer.refresh.mock.calls[0][0];
+    expect(updated).toContain('/new-link');
+    expect(updated).toContain('/new-image');
+    expect(updated).toContain('/new-quote');
+    expect(updated).not.toMatch(/\/old-(link|image|quote)/);
+    engine.destroy();
+  });
+
   it('keeps legitimate data URI images renderable', () => {
     const html = createEngine().makeHtml('![a](data:image/svg+xml,%3Csvg%2F%3E)');
     expect(parse(html).querySelectorAll('img')).toHaveLength(1);
@@ -109,9 +151,7 @@ describe('rendering hardening', () => {
 
   it('escapes cached inline base64 image blobs before cache restoration', () => {
     // GHSA-ww5r-cmg5-3mpm PoC: imgBase64Reg 分支在缓存值未转义时会让 blob 内的 " 闭合 src 属性
-    const html = createEngine().makeHtml(
-      '![a](data:image/png;base64,"><svg/onload=alert(1)><img/src=")',
-    );
+    const html = createEngine().makeHtml('![a](data:image/png;base64,"><svg/onload=alert(1)><img/src=")');
     expect(findUnsafeAttributes(html)).toHaveLength(0);
     expect(parse(html).querySelectorAll('svg')).toHaveLength(0);
     expect(html).not.toMatch(/<svg[^>]*onload/i);
@@ -119,9 +159,7 @@ describe('rendering hardening', () => {
 
   it('escapes cached raw data URI blobs before cache restoration', () => {
     // base64Reg 分支：HTML 原文中直接出现的 data URI，经缓存还原后也不得能闭合属性
-    const html = createEngine().makeHtml(
-      '<img src="data:image/png;base64,abc"><svg onload=alert(1)><img src="y">',
-    );
+    const html = createEngine().makeHtml('<img src="data:image/png;base64,abc"><svg onload=alert(1)><img src="y">');
     expect(findUnsafeAttributes(html)).toHaveLength(0);
     expect(html).not.toMatch(/<svg[^>]*onload/i);
   });
