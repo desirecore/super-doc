@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import CherryEngine, { enqueueMermaidRender } from '../../src/index.engine.core';
 import MermaidCodeEngine from '../../src/addons/cherry-code-block-mermaid-plugin';
 import WysiwygEditor from '../../src/WysiwygEditor';
+import Previewer from '../../src/Previewer';
+import LazyLoadImg from '../../src/utils/lazyLoadImg';
 
 const markdown = (source = 'graph TD; A-->B') => `\`\`\`mermaid\n${source}\n\`\`\``;
 
@@ -61,6 +63,66 @@ describe('MermaidCodeEngine', () => {
     expect(mermaid.render).toHaveBeenCalledTimes(1);
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback.mock.calls[0][1]).toContain('<svg');
+  });
+
+  it('replaces a completed diagram in the hidden preview cache before opening the preview', async () => {
+    vi.stubGlobal('BUILD_ENV', 'production');
+    let resolveRender: (value: { svg: string }) => void = () => undefined;
+    const mermaid = createMermaid(
+      vi.fn(
+        () =>
+          new Promise<{ svg: string }>((resolve) => {
+            resolveRender = resolve;
+          }),
+      ),
+    );
+    const { engine } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const $cherry = engine.$cherry;
+    const wrapper = document.createElement('section');
+    const previewerDom = document.createElement('div');
+    previewerDom.classList.add('cherry-previewer--hidden');
+    wrapper.appendChild(previewerDom);
+    document.body.appendChild(wrapper);
+    $cherry.wrapperDom = wrapper;
+    $cherry.getInstanceId = () => 'mermaid-hidden-preview';
+    $cherry.$event = { emit: vi.fn() };
+    const previewer = new Previewer({ $cherry, previewerDom });
+    previewer.lazyLoadImg = new LazyLoadImg({ noLoadImgNum: 0 }, previewer);
+    $cherry.previewer = previewer;
+
+    try {
+      previewer.update(engine.makeHtml(`${markdown()}\n\n![image](https://example.test/preview.png)\n\nOther content`));
+      expect(previewerDom.querySelector('figure')).toBeNull();
+      expect(previewer.options.previewerCache.html).toContain('data-type="mermaid"');
+      expect(previewer.options.previewerCache.html).toContain('data-src="https://example.test/preview.png"');
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      resolveRender({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>rendered diagram</text></svg>' });
+      await flush();
+      expect(previewer.options.previewerCache.html).toContain('<svg');
+      expect(previewer.options.previewerCache.html).toContain('rendered diagram');
+      expect(previewer.options.previewerCache.html).toContain('data-src="https://example.test/preview.png"');
+      expect(previewer.options.previewerCache.html).toContain('Other content');
+
+      // getHtml() in WYSIWYG may ask the engine to render without replacing the preview cache.
+      const cachedHtml = previewer.options.previewerCache.html;
+      engine.makeHtml(markdown('other diagram'));
+      await flush();
+      resolveRender({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>other diagram</text></svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(2);
+      expect(previewer.options.previewerCache.html).toBe(cachedHtml);
+
+      previewer.previewOnly();
+      expect(previewerDom.querySelector('figure[data-type="mermaid"] svg')?.textContent).toBe('rendered diagram');
+      expect(previewerDom.querySelector('img')?.getAttribute('data-src')).toBe('https://example.test/preview.png');
+      expect(previewerDom.textContent).toContain('Other content');
+    } finally {
+      previewer.destroy();
+      engine.destroy();
+      wrapper.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('prefers an explicit Mermaid module over a competing global API', async () => {

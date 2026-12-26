@@ -302,15 +302,21 @@ export default class MermaidCodeEngine {
         placeholder.parentElement.innerHTML = html;
       });
     }
-    $engine.asyncRenderHandler.done(graphId, {
-      replacer: (md) => {
-        const regex = new RegExp(
-          `(<figure\\s+data-sign="${sign}"\\s+data-type="mermaid"[^>]*>)[\\s\\S]*?(<\\/figure>)`,
-          'g',
-        );
-        return md.replace(regex, (_, opening, closing) => `${opening}${html}${closing}`);
-      },
-    });
+    const replaceFigure = (md) => {
+      const regex = new RegExp(
+        `(<figure\\s+data-sign="${sign}"\\s+data-type="mermaid"[^>]*>)[\\s\\S]*?(<\\/figure>)`,
+        'g',
+      );
+      return md.replace(regex, (_, opening, closing) => `${opening}${html}${closing}`);
+    };
+    // Hidden previews retain HTML in a separate cache rather than updating the DOM.
+    // Update only this figure so a later mode switch cannot restore the fallback
+    // or discard unrelated cached markup, including lazy-loaded image attributes.
+    const previewerCache = $engine.$cherry.previewer?.options?.previewerCache;
+    if (previewerCache?.htmlChanged && typeof previewerCache.html === 'string') {
+      previewerCache.html = replaceFigure(previewerCache.html);
+    }
+    $engine.asyncRenderHandler.done(graphId, { replacer: replaceFigure });
   }
 
   async renderResolved(graphId, src, sign, $engine, props, version) {
