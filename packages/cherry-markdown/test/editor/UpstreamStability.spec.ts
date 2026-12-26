@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import Cherry from '../../src/Cherry';
+import Editor from '../../src/Editor';
+import CherryEvent from '../../src/Event';
+import Previewer from '../../src/Previewer';
+import MenuBase from '../../src/toolbars/MenuBase';
+import PreviewerBubble from '../../src/toolbars/PreviewerBubble';
+import TableHandler from '../../src/utils/tableContentHandler';
+import LazyLoadImg from '../../src/utils/lazyLoadImg';
+import createPasteHelper from '../../src/utils/pasteHelper';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('editor upstream regressions', () => {
+  it('unsubscribes formatted change events using the original callback', () => {
+    const cherry = Object.create(Cherry.prototype);
+    cherry.$event = new CherryEvent('test');
+    cherry.formattedEventHandlers = new WeakMap();
+    const callback = vi.fn();
+    cherry.on('afterChange', callback);
+    cherry.$event.emit('afterChange', { markdownText: 'old', html: '<p>old</p>' });
+    cherry.off('afterChange', callback);
+    cherry.$event.emit('afterChange', { markdownText: 'new', html: '<p>new</p>' });
+    expect(callback).toHaveBeenCalledExactlyOnceWith('old', '<p>old</p>');
+  });
+
+  it('preserves the text of linked headings in the table of contents', () => {
+    const cherry = Object.create(Cherry.prototype);
+    cherry.getHtml = () => '<h1 id="heading"><a class="anchor" href="#heading"></a><a href="/doc">Text</a></h1>';
+    expect(cherry.getToc()[0]).toMatchObject({ id: 'heading', text: '<a href="/doc">Text</a>' });
+  });
+
+  it('counts blank lines but excludes markdown markers from English words', () => {
+    const editor = Object.create(Editor.prototype);
+    editor.$cherry = { getMarkdown: () => '- hello-world\n\n  \n---\n| --- |' };
+    expect(editor.wordCount(1)).toMatchObject({ words: 1, lines: 5 });
+    expect(editor.wordCount(3)).toMatchObject({ englishWords: 1 });
+  });
+
+  it('keeps the paste state local to each editor', () => {
+    const first = createPasteHelper();
+    const second = createPasteHelper();
+    first.init({}, {}, 'hello', '*hello*');
+    second.init({}, {}, 'world', '**world**');
+    expect(first.html).toBe('hello');
+    expect(first.md).toBe('*hello*');
+    expect(second.md).toBe('**world**');
+  });
+
+  it('does not overwrite a newly selected string when an async menu has no replacement', async () => {
+    let resolve: (result?: string) => void;
+    const result = new Promise<string | undefined>((done) => {
+      resolve = done;
+    });
+    const getSelections = vi.fn(() => ['old']);
+    const replaceSelections = vi.fn();
+    const menu = Object.create(MenuBase.prototype);
+    Object.assign(menu, {
+      $cherry: { status: {} },
+      editor: { editor: { getSelections, replaceSelections, focus: vi.fn() } },
+      onClick: () => result,
+      updateMarkdown: true,
+    });
+    menu.fire(undefined);
+    getSelections.mockReturnValue(['new']);
+    resolve!(undefined);
+    await result;
+    await Promise.resolve();
+    expect(replaceSelections).not.toHaveBeenCalled();
+  });
+
+  it('maps table cells to their real source offsets including escaped pipes', () => {
+    const handler = Object.create(TableHandler.prototype);
+    const source = 'one \\| two | target';
+    const offset = handler.$getTdOffset(source, true, 0, 1);
+    expect(offset.currentTd).toBe('target');
+    expect(source.slice(offset.preCh, offset.preCh + offset.plusCh)).toBe('target');
+  });
+
+  it('maps the last quoted table row without shifting the line number', () => {
+    const handler = Object.create(TableHandler.prototype);
+    const source = '> | Heading | More |\n> | --- | --- |\n> | abc | target |';
+    const offset = handler.$getBlockquoteTdOffset(source, false, 0, 1);
+    expect(offset.preLine).toBe(2);
+    expect(source.split('\n')[offset.preLine].slice(offset.preCh, offset.preCh + offset.plusCh)).toBe('target');
+  });
+});
+
+describe('preview lifecycle upstream regressions', () => {
+  const createPreviewer = () => {
+    const previewerDom = document.createElement('div');
+    const $cherry = {
+      getInstanceId: () => 'test',
+      wrapperDom: document.createElement('div'),
+      $event: new CherryEvent('test'),
+    };
+    return new Previewer({ $cherry, previewerDom } as any);
+  };
+
+  it('preserves actual DOM nodes through repeated mobile preview toggles', () => {
+    const previewer = createPreviewer();
+    const node = document.createElement('p');
+    const click = vi.fn();
+    node.addEventListener('click', click);
+    previewer.getDom().append(node);
+    previewer.changePreviewToMobile(true);
+    previewer.changePreviewToMobile(true);
+    expect(previewer.getDomContainer().firstChild).toBe(node);
+    previewer.changePreviewToMobile(false);
+    previewer.changePreviewToMobile(false);
+    expect(previewer.getDom().firstChild).toBe(node);
+    node.click();
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels queued layout work on teardown', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const task = vi.fn();
+    previewer.scheduleLayoutTask(task);
+    previewer.destroy();
+    vi.runAllTimers();
+    expect(task).not.toHaveBeenCalled();
+  });
+
+  it('stops preview bubble listeners for just the destroyed previewer', () => {
+    const first = createPreviewer();
+    const second = createPreviewer();
+    const firstBubble = new PreviewerBubble(first);
+    const secondBubble = new PreviewerBubble(second);
+    const firstHandler = vi.fn();
+    const secondHandler = vi.fn();
+    firstBubble.bubbleHandler.click = { emit: firstHandler };
+    secondBubble.bubbleHandler.click = { emit: secondHandler };
+    firstBubble.destroy();
+    firstHandler.mockClear();
+    document.dispatchEvent(new MouseEvent('mousedown'));
+    expect(firstHandler).not.toHaveBeenCalled();
+    expect(secondHandler).toHaveBeenCalledTimes(1);
+    secondBubble.destroy();
+  });
+
+  it('ignores late image completion and stops polling when the preview is destroyed', () => {
+    vi.useFakeTimers();
+    const previewer = createPreviewer();
+    const image = document.createElement('img');
+    image.setAttribute('data-src', 'image.png');
+    previewer.getDom().append(image);
+    const afterLoadOneImgCallback = vi.fn();
+    const loader = new LazyLoadImg({ afterLoadOneImgCallback }, previewer);
+    let complete: () => void;
+    vi.spyOn(loader, 'tryLoadOneImg').mockImplementation((_src, callback) => {
+      complete = callback;
+    });
+    loader.doLazyLoad();
+    expect(complete!).toBeDefined();
+    loader.destroy();
+    complete!();
+    vi.runAllTimers();
+    expect(image.getAttribute('data-src')).toBe('image.png');
+    expect(afterLoadOneImgCallback).not.toHaveBeenCalled();
+  });
+});

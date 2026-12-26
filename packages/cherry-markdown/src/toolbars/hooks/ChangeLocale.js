@@ -55,13 +55,6 @@ export default class ChangeLocale extends MenuBase {
   }
 
   onClick(selection, shortKey) {
-    if (!this.$cherry.locales[shortKey]) {
-      return;
-    }
-    this.$cherry.$event.emit('afterChangeLocale', shortKey);
-    this.$cherry.options.locale = shortKey;
-    this.$cherry.locale = this.$cherry.locales[shortKey];
-    this.$cherry.resetToolbar('toolbar', this.$cherry.options.toolbars.toolbar || []);
-    if (this.$cherry.searchBoxInstance) this.$cherry.searchBoxInstance.updateLocaleStrings();
+    this.$cherry.setLocale(shortKey);
   }
 }

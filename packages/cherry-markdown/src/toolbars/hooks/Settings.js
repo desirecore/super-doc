@@ -29,9 +29,7 @@ export default class Settings extends MenuBase {
     this.setName('settings', 'settings');
     this.updateMarkdown = false;
     this.engine = $cherry.engine;
-    const classicBr = testKeyInLocal('classicBr')
-      ? getIsClassicBrFromLocal()
-      : this.engine.$cherry.options.engine.global?.classicBr;
+    const classicBr = this.getClassicBr();
     const { defaultModel } = $cherry.editor.options;
     const classicBrIconName = classicBr ? 'br' : 'normal';
     const classicBrName = classicBr ? 'classicBr' : 'normalBr';
@@ -124,6 +122,12 @@ export default class Settings extends MenuBase {
     });
   }
 
+  getClassicBr() {
+    return testKeyInLocal('classicBr')
+      ? getIsClassicBrFromLocal()
+      : this.engine.$cherry.options.engine.global?.classicBr;
+  }
+
   /**
    * 响应点击事件
    * @param {string} selection 编辑区选中的内容
@@ -135,7 +139,7 @@ export default class Settings extends MenuBase {
     // eslint-disable-next-line no-param-reassign
     shortKey = this.matchShortcutKey(shortKey);
     if (shortKey === 'classicBr') {
-      const targetIsClassicBr = !getIsClassicBrFromLocal();
+      const targetIsClassicBr = !this.getClassicBr();
       saveIsClassicBrToLocal(targetIsClassicBr);
       this.engine.$cherry.options.engine.global.classicBr = targetIsClassicBr;
       this.engine.hookCenter.hookList.paragraph.forEach((item) => {

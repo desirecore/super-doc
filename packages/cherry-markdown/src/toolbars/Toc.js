@@ -32,17 +32,15 @@ export default class Toc {
 
   init() {
     this.drawDom();
-    this.timer = setTimeout(() => {
-      this.updateTocList();
-      this.$switchModel(this.model);
-    }, 300);
-    this.editor.on('change', (codemirror, evt) => {
+    this.onChange = () => {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.updateTocList();
         this.$switchModel(this.model);
       }, 300);
-    });
+    };
+    this.onChange();
+    this.editor.on('change', this.onChange);
     this.$switchModel(this.getModelFromLocalStorage());
   }
 
@@ -130,38 +128,40 @@ export default class Toc {
       this.$switchModel('full');
       this.setModelToLocalStorage('full');
     });
-    if (window) {
-      window.addEventListener('resize', () => {
-        this.$switchModel(this.model);
-      });
-    }
-    this.editor.on('scroll', (codemirror, evt) => {
-      this.updateTocList(true);
-    });
+    this.onResize = () => this.$switchModel(this.model);
+    window.addEventListener('resize', this.onResize);
+    this.onScroll = () => this.updateTocList(true);
+    this.editor.on('scroll', this.onScroll);
     const scrollDom = this.$cherry.previewer.getDomCanScroll();
-    if (scrollDom.nodeName === 'HTML') {
-      window.addEventListener('scroll', () => {
-        this.updateTocList(true);
-      });
-    } else {
-      scrollDom.addEventListener('scroll', () => {
-        this.updateTocList(true);
-      });
+    this.scrollTarget = scrollDom.nodeName === 'HTML' ? window : scrollDom;
+    this.scrollTarget.addEventListener('scroll', this.onScroll);
+    // A non-overflowing preview may become scrollable after editing.
+    const previewerDom = this.$cherry.previewer.getDom();
+    if (!previewerDom.contains(scrollDom)) {
+      this.innerScrollTarget = previewerDom;
+      previewerDom.addEventListener('scroll', this.onScroll, true);
     }
-    // WYSIWYG 模式下，监听内容变化以更新 TOC 列表
-    this.$cherry.$event.on('afterChange', () => {
-      if (this.$cherry.status.wysiwyg !== 'show') return;
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => {
-        this.updateTocList();
-        this.$switchModel(this.model);
-      }, 300);
-    });
-    // WYSIWYG 模式下，监听滚动以更新标题高亮
-    this.$cherry.$event.on('wysiwygScroll', () => {
-      if (this.$cherry.status.wysiwyg !== 'show') return;
-      this.updateTocList(true);
-    });
+    // WYSIWYG 模式下，监听内容变化及滚动以更新 TOC。
+    this.onWysiwygChange = () => {
+      if (this.$cherry.status.wysiwyg === 'show') this.onChange();
+    };
+    this.onWysiwygScroll = () => {
+      if (this.$cherry.status.wysiwyg === 'show') this.onScroll();
+    };
+    this.$cherry.$event.on('afterChange', this.onWysiwygChange);
+    this.$cherry.$event.on('wysiwygScroll', this.onWysiwygScroll);
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    this.editor.off('change', this.onChange);
+    this.editor.off('scroll', this.onScroll);
+    this.$cherry.$event.off('afterChange', this.onWysiwygChange);
+    this.$cherry.$event.off('wysiwygScroll', this.onWysiwygScroll);
+    window.removeEventListener('resize', this.onResize);
+    this.scrollTarget.removeEventListener('scroll', this.onScroll);
+    this.innerScrollTarget?.removeEventListener('scroll', this.onScroll, true);
+    this.tocDom.remove();
   }
 
   /**

@@ -106,6 +106,7 @@ export default class LazyLoadImg {
    * 该函数并不是实时返回的，最大有1s的延时
    */
   isLoadedAllDone() {
+    if (this.isDestroyed) return false;
     const imgs = this.previewerDom.querySelectorAll('img[data-src]');
     const allLoadedNum = this.srcLoadedList.length;
     // const dataSrcRemain = allLoadNum - this.srcLoadedList.length;
@@ -123,6 +124,7 @@ export default class LazyLoadImg {
    *
    */
   loadOneImg() {
+    if (this.isDestroyed) return false;
     const imgs = this.previewerDom.querySelectorAll('img[data-src]');
     const { height, top } = this.previewerDom.getBoundingClientRect();
     const previewerHeight = height + top + 100; // 冗余一定高度用于提前加载
@@ -148,6 +150,7 @@ export default class LazyLoadImg {
         // 如果已经加载过相同的图片，或者已经超过失败最大重试次数，则直接加载
         img.setAttribute('src', originSrc);
         img.removeAttribute('data-src');
+        continue;
       }
       // 如果当前src正在加载，则忽略这个src，继续找下个符合条件的src
       if (this.isLoading(originSrc)) {
@@ -170,6 +173,7 @@ export default class LazyLoadImg {
       this.tryLoadOneImg(
         originSrc,
         () => {
+          if (this.isDestroyed) return;
           img.setAttribute('src', originSrc);
           img.removeAttribute('data-src');
           this.srcLoadedList.push(originSrc);
@@ -179,6 +183,7 @@ export default class LazyLoadImg {
           this.loadOneImg();
         },
         () => {
+          if (this.isDestroyed) return;
           this.loadFailed(originSrc);
           this.loadingImgNum -= 1;
           this.srcLoadingList.splice(this.srcLoadingList.indexOf(originSrc), 1);
@@ -237,7 +242,7 @@ export default class LazyLoadImg {
    */
   doLazyLoad() {
     // 防止重复调用
-    if (this.isRunning) {
+    if (this.isRunning || this.isDestroyed) {
       return;
     }
     this.isRunning = true;
@@ -248,11 +253,11 @@ export default class LazyLoadImg {
       for (let i = 1; i < maxNumPerTime; i++) {
         this.loadOneImg();
       }
-      setTimeout(polling, 200);
+      if (!this.isDestroyed) this.pollingTimer = setTimeout(polling, 200);
     };
     polling();
-    // setTimeout(polling, 200);
-    setInterval(() => {
+    if (this.isDestroyed) return;
+    this.checkAllLoadedTimer = setInterval(() => {
       this.isLoadedAllDone();
     }, 1000);
   }
@@ -323,5 +328,12 @@ export default class LazyLoadImg {
       }
       return `<img ${m1}data-src="${src}"${m3}>`;
     });
+  }
+
+  destroy() {
+    this.isDestroyed = true;
+    this.isRunning = false;
+    clearTimeout(this.pollingTimer);
+    clearInterval(this.checkAllLoadedTimer);
   }
 }

@@ -102,12 +102,14 @@ export default class Cherry extends CherryStatic {
       height: 500,
     };
 
-    this.locales = locales;
+    this.locales = { ...locales };
     if (this.options.locales) {
-      this.locales = {
-        ...this.options.locales,
-        ...this.locales,
-      };
+      Object.keys(this.options.locales).forEach((localeKey) => {
+        this.locales[localeKey] = {
+          ...(this.locales[localeKey] || {}),
+          ...this.options.locales[localeKey],
+        };
+      });
     }
 
     // loading the locale
@@ -268,7 +270,7 @@ export default class Cherry extends CherryStatic {
 
     // 如果配置了初始化后根据hash自动滚动
     if (this.options.autoScrollByHashAfterInit) {
-      setTimeout(this.scrollByHash.bind(this));
+      this.autoScrollByHashTimer = setTimeout(this.scrollByHash.bind(this));
     }
     // 强制进行一次渲染 // 不记得为啥要强制渲染了，先屏蔽了
     // this.editText(null, this.editor.editor);
@@ -300,6 +302,12 @@ export default class Cherry extends CherryStatic {
   }
 
   destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    clearTimeout(this.timer);
+    clearTimeout(this.autoScrollByHashTimer);
+    this.toc?.destroy?.();
+    this.previewer?.destroy?.();
     // 让仍在等待的 WYSIWYG 切换失效，避免销毁后由迟到 Promise 回写 DOM/状态。
     this.modelSwitchSequence += 1;
     [this.toolbar, this.toolbarRight, this.sidebar, this.hiddenToolbar].forEach((toolbar) => toolbar?.destroy?.());
@@ -316,13 +324,18 @@ export default class Cherry extends CherryStatic {
     this.$event.clearAll();
   }
 
+  /** @private */
+  formattedEventHandlers = new WeakMap();
+
   on(eventName, callback) {
     if (this.$event.Events[eventName]) {
       if (/^(afterInit|afterChange)$/.test(eventName)) {
-        // 做特殊处理
-        return this.$event.on(eventName, (msg) => {
-          callback(msg.markdownText, msg.html);
-        });
+        let handler = this.formattedEventHandlers.get(callback);
+        if (!handler) {
+          handler = (msg) => callback(msg.markdownText, msg.html);
+          this.formattedEventHandlers.set(callback, handler);
+        }
+        return this.$event.on(eventName, handler);
       }
       return this.$event.on(eventName, callback);
     }
@@ -337,7 +350,10 @@ export default class Cherry extends CherryStatic {
 
   off(eventName, callback) {
     if (this.$event.Events[eventName]) {
-      return this.$event.off(eventName, callback);
+      const handler = /^(afterInit|afterChange)$/.test(eventName)
+        ? (this.formattedEventHandlers.get(callback) ?? callback)
+        : callback;
+      return this.$event.off(eventName, handler);
     }
     this.options.callback[eventName] = () => {};
   }
@@ -711,7 +727,12 @@ export default class Cherry extends CherryStatic {
     const headerRegex = /<h([1-6])([^>]*?) id="([^"]+?)"[^>]*?>(.+?)<\/h[0-6]>/g;
     str.replace(headerRegex, (match, level, attrs, id, text) => {
       const isInBlockquote = attrs.includes('data-in-blockquote="true"');
-      headerList.push({ level: +level, id, text: text.replace(/<a .+?<\/a>/, ''), isInBlockquote });
+      headerList.push({
+        level: +level,
+        id,
+        text: text.replace(/^<a class="anchor" href="#[^"]*"><\/a>/, ''),
+        isInBlockquote,
+      });
       return match;
     });
     return headerList;
@@ -938,10 +959,7 @@ export default class Cherry extends CherryStatic {
     if (this.sidebarDom) {
       this.sidebarDom.innerHTML = '';
     }
-    if (this.toc) {
-      // @ts-ignore
-      this.toc.tocDom.remove();
-    }
+    this.toc?.destroy?.();
     this.cherryDom.querySelectorAll('.cherry-dropdown').forEach((item) => {
       item.remove();
     });
@@ -1353,7 +1371,7 @@ export default class Cherry extends CherryStatic {
         innerText = this.getValue().replace(/[#*|$>`]/g, '');
       }
     }
-    return /^\s*([^\s][^\n]*)\n/.test(innerText) ? innerText.match(/^\s*([^\s][^\n]*)\n/)[1] : defaultText;
+    return innerText.match(/^\s*([^\s][^\r\n]*)/)?.[1] ?? defaultText;
   }
 
   /**

@@ -34,7 +34,7 @@ import 'codemirror/addon/search/matchesonscrollbar';
 // import 'codemirror/addon/selection/active-line';
 // import 'codemirror/addon/edit/matchbrackets';
 import htmlParser from '@/utils/htmlparser';
-import pasteHelper from '@/utils/pasteHelper';
+import createPasteHelper from '@/utils/pasteHelper';
 import { addEvent } from './utils/event';
 import Logger from '@/Logger';
 import { handleFileUploadCallback } from '@/utils/file';
@@ -49,8 +49,12 @@ import { getCodeBlockRule } from '@/utils/regexp';
  * @typedef {import('codemirror')} CodeMirror
  */
 
+// List markers and horizontal rules are not English words.
+const countEnglishWords = (text) => (text.match(/[a-zA-Z][a-zA-Z-]*/g) || []).length;
+
 /** @type {import('~types/editor')} */
 export default class Editor {
+  pasteHelper = createPasteHelper();
   /** @type {typeof import('codemirror')} CodeMirror 模块，供其他模块复用 */
   static codemirrorModule = codemirror;
 
@@ -449,7 +453,7 @@ export default class Editor {
       const range = this.editor.listSelections();
       if (this.editor.getSelections().length <= 1 && range[0] && range[0].anchor) {
         this.editor.replaceSelection(mdText, 'around');
-        pasteHelper.showSwitchBtnAfterPasteHtml(this.$cherry.locale, this.editor, htmlText, mdText);
+        this.pasteHelper.showSwitchBtnAfterPasteHtml(this.$cherry.locale, this.editor, htmlText, mdText);
       } else {
         this.editor.replaceSelection(mdText, 'around');
       }
@@ -853,11 +857,11 @@ export default class Editor {
         // 统计中文和标点符号
         const chineseWords = (markdown.match(pattern) || []).length;
         // 统计英文单词
-        const englishWords = (markdown.match(/[a-zA-Z-]+/g) || []).length;
+        const englishWords = countEnglishWords(markdown);
         // 统计单词数量
         const words = chineseWords + englishWords;
         // 统计行数
-        const lines = markdown.split(/\n[\s\t\n]*/).length;
+        const lines = markdown.split(/\n/).length;
         return { characters, words, lines };
       }
       case 2: {
@@ -875,7 +879,7 @@ export default class Editor {
         // 统计中文数量（不包含中文符号）
         const chineseWords = (markdown.match(/[\u4e00-\u9fa5]/g) || []).length;
         // 统计英文单词数量
-        const englishWords = (markdown.match(/[a-zA-Z-]+/g) || []).length;
+        const englishWords = countEnglishWords(markdown);
         // 统计数字数量
         const numbers = (markdown.match(/\d+/g) || []).length;
         // 统计符号数量（包括中英文符号）
