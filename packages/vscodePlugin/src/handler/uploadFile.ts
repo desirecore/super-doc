@@ -251,7 +251,7 @@ export const uploadFileHandler = async (
       let body: Buffer = Buffer.from(await readUploadFile(selected));
       if (uploader.format === 'multipart') {
         const fieldName = uploader.fieldName ?? 'files';
-        if (typeof fieldName !== 'string' || !/^[a-z0-9_.\[\]-]{1,64}(?![\s\S])/i.test(fieldName)) {
+        if (typeof fieldName !== 'string' || !/^[a-z0-9_.[\]-]{1,64}(?![\s\S])/i.test(fieldName)) {
           throw new Error('Invalid multipart upload field name.');
         }
         const form = new FormData();
