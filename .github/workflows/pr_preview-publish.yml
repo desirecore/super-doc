@@ -41,8 +41,10 @@ jobs:
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
             const run = context.payload.workflow_run;
             const links = run.pull_requests || [];
-            const linked = links.length === 0 || links.some(({ number: associated }) => associated === number);
-            if (!linked || pr.head.sha !== run.head_sha || pr.head.repo?.id !== run.head_repository?.id) {
+            const linked = links.find(({ number: associated }) => associated === number);
+            const sameHead = linked?.head?.sha === pr.head.sha || run.head_sha === pr.head.sha ||
+              (run.head_sha === pr.merge_commit_sha && pr.state === 'open');
+            if ((links.length > 0 && !linked) || !sameHead || pr.head.repo?.id !== run.head_repository?.id) {
               throw new Error('The preview artifact is not associated with the current PR head.');
             }
             core.setOutput('number', String(number));
