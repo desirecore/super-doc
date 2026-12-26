@@ -31,6 +31,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -83,10 +85,23 @@ jobs:
         if: matrix.platform == 'ubuntu-latest'
         uses: AButler/upload-release-assets@v3.0
         with:
-          files: |
-            packages/client/src-tauri/target/release/bundle/deb/*.deb;
-            packages/client/src-tauri/target/release/bundle/rpm/*.rpm;
-            packages/client/src-tauri/target/release/bundle/appimage/*.AppImage
+          files: packages/client/src-tauri/target/release/bundle/deb/*.deb
+          release-tag: '@cherry-markdown/client@${{ inputs.client_version }}'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Linux RPM Release Asset
+        if: matrix.platform == 'ubuntu-latest'
+        uses: AButler/upload-release-assets@v3.0
+        with:
+          files: packages/client/src-tauri/target/release/bundle/rpm/*.rpm
+          release-tag: '@cherry-markdown/client@${{ inputs.client_version }}'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Linux AppImage Release Asset
+        if: matrix.platform == 'ubuntu-latest'
+        uses: AButler/upload-release-assets@v3.0
+        with:
+          files: packages/client/src-tauri/target/release/bundle/appimage/*.AppImage
           release-tag: '@cherry-markdown/client@${{ inputs.client_version }}'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -94,8 +109,14 @@ jobs:
         if: matrix.platform == 'windows-latest'
         uses: AButler/upload-release-assets@v3.0
         with:
-          files: |
-            packages/client/src-tauri/target/release/bundle/msi/*.msi;
-            packages/client/src-tauri/target/release/bundle/nsis/*.exe
+          files: packages/client/src-tauri/target/release/bundle/msi/*.msi
+          release-tag: '@cherry-markdown/client@${{ inputs.client_version }}'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload Windows NSIS Release Asset
+        if: matrix.platform == 'windows-latest'
+        uses: AButler/upload-release-assets@v3.0
+        with:
+          files: packages/client/src-tauri/target/release/bundle/nsis/*.exe
           release-tag: '@cherry-markdown/client@${{ inputs.client_version }}'
           repo-token: ${{ secrets.GITHUB_TOKEN }}
