@@ -1,9 +1,13 @@
 {
   "name": "@desirecore/super-doc",
   "license": "Apache-2.0",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "type": "module",
   "description": "A powerful Markdown editor with WYSIWYG support, based on cherry-markdown",
+  "desirecoreCompatibility": {
+    "cjkBareHttpAutolink": true,
+    "drawioInlineRoundtrip": true
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/desirecore/super-doc.git",
