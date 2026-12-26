@@ -91,7 +91,11 @@ describe('MermaidCodeEngine', () => {
     $cherry.previewer = previewer;
 
     try {
-      previewer.update(engine.makeHtml(`${markdown()}\n\n![image](https://example.test/preview.png)\n\nOther content`));
+      const source = `${markdown()}\n\n![image](https://example.test/preview.png)\n\nOther content`;
+      // Initial document rendering can be repeated before the queued diagram starts.
+      engine.makeHtml(source);
+      previewer.update(engine.makeHtml(source));
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
       expect(previewerDom.querySelector('figure')).toBeNull();
       expect(previewer.options.previewerCache.html).toContain('data-type="mermaid"');
       expect(previewer.options.previewerCache.html).toContain('data-src="https://example.test/preview.png"');
@@ -159,6 +163,93 @@ describe('MermaidCodeEngine', () => {
     expect(html).toContain('data-type="mermaid"');
     expect(callback).toHaveBeenCalledTimes(1);
     expect(callback.mock.calls[0][1]).toContain('data-type="mermaid"');
+  });
+
+  it('reschedules pending diagram cache entries when a newer render supersedes them', async () => {
+    const resolves: Array<(value: { svg: string }) => void> = [];
+    const mermaid = createMermaid(vi.fn(() => new Promise<{ svg: string }>((resolve) => resolves.push(resolve))));
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = `${markdown('same')}\n\n${markdown('same')}`;
+    try {
+      engine.makeHtml(source);
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(2);
+      expect(callback).not.toHaveBeenCalled();
+
+      resolves.shift()?.({ svg: '<svg>stale</svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(2);
+      expect(callback).not.toHaveBeenCalled();
+      resolves.shift()?.({ svg: '<svg>latest one</svg>' });
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(3);
+      expect(callback).not.toHaveBeenCalled();
+      resolves.shift()?.({ svg: '<svg>latest two</svg>' });
+      await flush();
+
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(callback).toHaveBeenCalledTimes(1);
+      const finalHtml = callback.mock.calls[0][1];
+      expect(finalHtml).toContain('<svg>latest one</svg>');
+      expect(finalHtml).toContain('<svg>latest two</svg>');
+      expect(finalHtml).not.toContain('stale');
+      const cachedHtml = engine.makeHtml(source);
+      expect(cachedHtml).toContain('<svg>latest one</svg>');
+      expect(cachedHtml).toContain('<svg>latest two</svg>');
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(mermaid.render).toHaveBeenCalledTimes(3);
+    } finally {
+      engine.destroy();
+      resolves.forEach((resolve) => resolve({ svg: '<svg/> ' }));
+      await flush();
+    }
+  });
+
+  it('reschedules a pending diagram in a blockquote for the latest render', async () => {
+    const mermaid = createMermaid();
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = markdown()
+      .split('\n')
+      .map((line) => `> ${line}`)
+      .join('\n');
+    try {
+      engine.makeHtml(source);
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][1]).toContain('<svg');
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  it('continues to cache a Mermaid fallback once asynchronous rendering has settled with an error', async () => {
+    const mermaid = createMermaid(
+      vi.fn(async () => {
+        throw new Error('fixture Mermaid error');
+      }),
+    );
+    const { engine, callback } = createEngine(new MermaidCodeEngine({ mermaid }));
+    const source = markdown('invalid diagram');
+    try {
+      engine.makeHtml(source);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(1);
+      await flush();
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(engine.asyncRenderHandler.pendingRenderers.size).toBe(0);
+      expect(callback.mock.calls[0][1]).toContain('data-type="codeBlock"');
+      expect(engine.makeHtml(source)).toContain('data-type="codeBlock"');
+      await flush();
+      expect(mermaid.render).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(2);
+    } finally {
+      engine.destroy();
+    }
   });
 
   it('renders identical Mermaid fences independently', async () => {
