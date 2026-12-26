@@ -24,6 +24,25 @@ jobs:
         run: yarn
       - name: Build package
         run: yarn build
-      - name: Publish preview package
+      - name: Pack and verify preview package
+        run: |
+          artifact_dir="$RUNNER_TEMP/super-doc-preview"
+          package_dir="$GITHUB_WORKSPACE/packages/cherry-markdown"
+          version="$(node -p 'require("./packages/cherry-markdown/package.json").version')"
+          mkdir -p "$artifact_dir"
+          (cd "$package_dir" && npm pack --json --ignore-scripts --pack-destination "$artifact_dir") > "$artifact_dir/npm-pack.json"
+          node "$package_dir/build/verify-pack.js" "$artifact_dir/npm-pack.json" "$version" "$package_dir" > "$artifact_dir/verification.json"
+          cat "$artifact_dir/verification.json"
+      - name: Upload verified preview package
+        uses: actions/upload-artifact@v4
+        with:
+          name: super-doc-preview-${{ github.event.pull_request.number }}-${{ github.sha }}
+          path: ${{ runner.temp }}/super-doc-preview
+          if-no-files-found: error
+          retention-days: 14
+      # Repositories with the pkg-pr-new GitHub App installed can also publish
+      # an installable preview URL by setting PKG_PR_NEW_ENABLED to true.
+      - name: Publish preview package URL
+        if: ${{ vars.PKG_PR_NEW_ENABLED == 'true' }}
         run: |
           npx pkg-pr-new publish './packages/cherry-markdown' --compact --packageManager=pnpm,npm,yarn
