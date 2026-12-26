@@ -29,7 +29,7 @@ import NestedError from './utils/error';
 import defaultConfig from './Cherry.config';
 import cloneDeep from 'lodash/cloneDeep';
 import Event from './Event';
-import locales from '@/locales/index';
+import { createLocales } from '@/locales/index';
 
 import { urlProcessorProxy } from './UrlCache';
 import { CherryStatic } from './CherryStatic';
@@ -79,13 +79,7 @@ export default class CherryStream extends CherryStatic {
     this.options.toolbars.showToolbar = false;
 
     /** @type {Record<string, Record<string, string>>} */
-    this.locales = locales;
-    if (this.options.locales) {
-      this.locales = {
-        ...this.options.locales,
-        ...this.locales,
-      };
-    }
+    this.locales = createLocales(this.options.locales);
 
     // loading the locale
     /** @type {Record<string, string>} */

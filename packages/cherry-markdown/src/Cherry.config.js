@@ -817,6 +817,10 @@ const defaultConfig = {
           locale: 'ru_RU',
           name: 'Русский',
         },
+        {
+          locale: 'ja_JP',
+          name: '日本語',
+        },
       ],
     },
   },

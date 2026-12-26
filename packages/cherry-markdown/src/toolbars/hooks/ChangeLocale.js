@@ -34,6 +34,10 @@ export default class ChangeLocale extends MenuBase {
         locale: 'ru_RU',
         name: 'Русский',
       },
+      {
+        locale: 'ja_JP',
+        name: '日本語',
+      },
     ];
     this.changeLocale = $cherry?.options?.toolbars?.config?.changeLocale || defaultLocaleList;
     this.subMenuConfig = [];

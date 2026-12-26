@@ -17,9 +17,26 @@
 import zhCn from './zh_CN';
 import enUs from './en_US';
 import ruRu from './ru_RU';
+import jaJp from './ja_JP';
 
-export default {
+const locales = {
   zh_CN: zhCn,
   en_US: enUs,
   ru_RU: ruRu,
+  ja_JP: jaJp,
 };
+
+/**
+ * Build an instance-local locale map, allowing user entries to override individual translations.
+ * @param {Record<string, Record<string, string>>} overrides
+ * @returns {Record<string, Record<string, string>>}
+ */
+export function createLocales(overrides = {}) {
+  const result = {};
+  for (const key of new Set([...Object.keys(locales), ...Object.keys(overrides || {})])) {
+    result[key] = { ...locales[key], ...overrides?.[key] };
+  }
+  return result;
+}
+
+export default locales;
