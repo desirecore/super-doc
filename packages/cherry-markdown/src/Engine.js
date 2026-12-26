@@ -22,7 +22,7 @@ import ParagraphBase from './core/ParagraphBase';
 import { PUNCTUATION, longTextReg, imgBase64Reg, imgDrawioXmlReg, base64Reg, pasteWrapperReg } from './utils/regexp';
 import { escapeHTMLAttribute, escapeHTMLSpecialChar } from './utils/sanitize';
 import Logger from './Logger';
-import { configureMathJax } from './utils/mathjax';
+import { configureMathJax, renderMathFallback } from './utils/mathjax';
 import AsyncRenderHandler from './utils/async-render-handler';
 import UrlCache from './UrlCache';
 import htmlParser from './utils/htmlparser';
@@ -155,22 +155,34 @@ export default class Engine {
     }
     if (syntax.mathBlock.engine === 'katex' || syntax.inlineMath.engine === 'katex') {
       // @ts-ignore
-      if (window.katex) {
+      if (externals.katex || window.katex) {
         return;
       }
       syntax.mathBlock.css && loadCSS(syntax.mathBlock.css, 'katex-css');
       if (syntax.mathBlock.src) {
         loadScript(syntax.mathBlock.src, 'katex-js').then(() => {
+          if (this.destroyed) {
+            return;
+          }
+          /**
+           * @param {string} content
+           * @param {boolean} displayMode
+           */
+          const renderFormula = (content, displayMode) => {
+            const formula = decodeURIComponent(content);
+            try {
+              return window.katex.renderToString(formula, { throwOnError: false, displayMode, strict: false });
+            } catch (error) {
+              return this.dealAfterMakeHtml(renderMathFallback(formula, displayMode));
+            }
+          };
           // 先更新预览区域
           this.$cherry.previewer
-            .getDom()
+            ?.getDom()
             .querySelectorAll('.cherry-katex-need-render')
             .forEach((el) => {
               const displayMode = el.classList.contains('Cherry-Math');
-              el.innerHTML = window.katex.renderToString(decodeURIComponent(el.getAttribute('data-content')), {
-                throwOnError: false,
-                displayMode,
-              });
+              el.innerHTML = renderFormula(el.getAttribute('data-content'), displayMode);
               el.classList.remove('cherry-katex-need-render');
             });
           // 再更新asyncRenderHandler里的md（实际为html）内容
@@ -181,10 +193,7 @@ export default class Engine {
               const displayMode = domName === 'div';
               const key = domName === 'div' ? `math-block-${sign}` : `math-inline-${sign}`;
               // @ts-ignore
-              const html = window.katex.renderToString(decodeURIComponent(content), {
-                throwOnError: false,
-                displayMode,
-              });
+              const html = renderFormula(content, displayMode);
               needDoneKeys.push(key);
               return `<${domName} data-sign="${sign}" class="${className}" ${attrs}>${html}</${domName}>`;
             },
@@ -193,7 +202,7 @@ export default class Engine {
             this.asyncRenderHandler.done(key);
           });
           // 最后再更新预览区缓存的内容（当预览区隐藏的时候需要更新）
-          if (this.$cherry.previewer.isPreviewerHidden()) {
+          if (this.$cherry.previewer?.isPreviewerHidden()) {
             this.$cherry.previewer.options.previewerCache.html = this.asyncRenderHandler.md;
           }
         });

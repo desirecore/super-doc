@@ -33,6 +33,43 @@ describe('rendering hardening', () => {
     expect(parse(html).querySelectorAll('img')).toHaveLength(0);
   });
 
+  it('escapes language attributes produced with a custom highlighter', () => {
+    const engine = createEngine({
+      engine: {
+        syntax: {
+          codeBlock: { highlighter: () => 'safe text' },
+        },
+      },
+    });
+    const html = engine.makeHtml('```"><img src=x onerror=alert(1)>1\nx\n```');
+    expect(findUnsafeAttributes(html)).toHaveLength(0);
+    expect(parse(html).querySelectorAll('img')).toHaveLength(0);
+    expect(html).toContain('&quot;');
+  });
+
+  it('preserves formulas and marks invalid characters when KaTeX throws', () => {
+    const katex = {
+      renderToString: vi.fn(() => {
+        throw new Error('invalid formula');
+      }),
+    };
+    const engine = createEngine({
+      externals: { katex },
+      engine: {
+        syntax: {
+          mathBlock: { engine: 'katex', selfClosing: false },
+          inlineMath: { engine: 'katex', selfClosing: false },
+        },
+      },
+    });
+    const html = engine.makeHtml('$$\ninvalid <img src=x onerror=alert(1)> \x08\n$$\n\n$invalid inline$');
+    const host = parse(html);
+    expect(host.querySelector('img')).toBeNull();
+    expect(host.querySelector('.cherry-math-error')?.textContent).toBe('\\x08');
+    expect(host.textContent).toContain('$invalid inline$');
+    expect(katex.renderToString).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ strict: false }));
+  });
+
   it('escapes cached drawio data-xml values before cache restoration', () => {
     const html = createEngine().makeHtml(
       '![a](https://example.com/a.png){data-type=drawio data-xml=x" onerror="alert(1)}',
