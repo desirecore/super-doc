@@ -82,6 +82,13 @@ async function main() {
     'extension/web-resources/dist/fonts/ch-icon.woff',
     'extension/web-resources/dist/fonts/ch-icon.woff2',
     'extension/web-resources/dist/.super-doc-release.json',
+    'extension/web-resources/dist/input/asciimath.js',
+    'extension/web-resources/dist/input/tex/extensions/boldsymbol.js',
+    'extension/web-resources/dist/input/tex/extensions/cancel.js',
+    'extension/web-resources/dist/input/tex/extensions/color.js',
+    'extension/web-resources/dist/input/tex/extensions/enclose.js',
+    'extension/web-resources/dist/input/tex/extensions/noerrors.js',
+    'extension/web-resources/dist/ui/safe.js',
   ]) {
     requireArchiveFile(files, requiredPath);
   }
@@ -116,20 +123,12 @@ async function main() {
   }
 
   const sourceDistDirectory = join(source, 'web-resources', 'dist');
-  const sourceDistEntries = await readdir(sourceDistDirectory, { withFileTypes: true });
-  const expectedRuntimeJavaScript = sourceDistEntries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
-    .map((entry) => entry.name)
-    .sort();
+  const expectedRuntimeJavaScript = await listRuntimeJavaScript(sourceDistDirectory);
   if (!expectedRuntimeJavaScript.includes('index.js') || !expectedRuntimeJavaScript.includes('super-doc.js')) {
     throw new Error('Prepared VSIX runtime JavaScript must include index.js and super-doc.js');
   }
   const archivedRuntimeJavaScript = [...files.keys()]
-    .filter((path) => {
-      const prefix = 'extension/web-resources/dist/';
-      const relativePath = path.slice(prefix.length);
-      return path.startsWith(prefix) && !relativePath.includes('/') && relativePath.endsWith('.js');
-    })
+    .filter((path) => path.startsWith('extension/web-resources/dist/') && path.endsWith('.js'))
     .map((path) => path.slice('extension/web-resources/dist/'.length))
     .sort();
   if (JSON.stringify(archivedRuntimeJavaScript) !== JSON.stringify(expectedRuntimeJavaScript)) {
