@@ -29,8 +29,9 @@ describe('Deferred upload insertion', () => {
 
   it('inserts only at the original document, content and selection', () => {
     expect(canApplyUploadResult(pending, state, 'original', 'original-selection')).toBe(true);
+    // Acknowledging the original local edit does not change the insertion point.
     expect(canApplyUploadResult(pending, { ...state, documentVersion: 5 }, 'original', 'original-selection')).toBe(
-      false,
+      true,
     );
     expect(
       canApplyUploadResult(pending, { ...state, documentUri: 'file:///other.md' }, 'original', 'original-selection'),

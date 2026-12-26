@@ -16,7 +16,6 @@ export function shouldPreserveLocalEdit(current, next, editInFlight, pendingMark
 export function canApplyUploadResult(pending, current, markdown, selection) {
   return (
     pending.documentUri === current.documentUri &&
-    pending.documentVersion === current.documentVersion &&
     pending.markdown === markdown &&
     pending.selection === selection
   );

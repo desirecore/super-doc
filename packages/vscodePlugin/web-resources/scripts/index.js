@@ -341,7 +341,6 @@ basicConfig.callback.fileUpload = (file, callback) => {
   uploadCallbacks.set(requestId, {
     callback,
     documentUri: editorState.documentUri,
-    documentVersion: editorState.documentVersion,
     markdown: cherry.getValue(),
     selection: JSON.stringify(cherry.getCodeMirror().listSelections()),
   });
@@ -578,6 +577,16 @@ window.addEventListener('message', (e) => {
       }
       const { url, requestId, ...rest } = data;
       pending.callback(url, rest);
+      // A batch of files can share the same initial cursor. Advance only the callbacks from that
+      // same insertion point after this callback changes the editor synchronously.
+      const nextMarkdown = cherry.getValue();
+      const nextSelection = JSON.stringify(cherry.getCodeMirror().listSelections());
+      for (const queued of uploadCallbacks.values()) {
+        if (canApplyUploadResult(queued, pending, pending.markdown, pending.selection)) {
+          queued.markdown = nextMarkdown;
+          queued.selection = nextSelection;
+        }
+      }
       // 根据回填参数应用图片样式（isNotBorder / isBorder / isShadow / isRadius）
       try {
         const previewDom = cherry.previewer.getDom();
