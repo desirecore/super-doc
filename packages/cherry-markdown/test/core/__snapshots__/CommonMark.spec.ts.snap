@@ -176,7 +176,7 @@ exports[`engine > CommonMark-32 1`] = `
 `;
 
 exports[`engine > CommonMark-33 1`] = `
-"<p data-sign="4340abfc3c74ae72b5ffca7c90bd133aad25b590d49ce38b001511e84de0601b1" data-type="p" data-lines="1"><a href="/f&ouml;&ouml;" title="f&amp;ouml;&amp;ouml;">foo</a></p>
+"<p data-sign="4340abfc3c74ae72b5ffca7c90bd133aad25b590d49ce38b001511e84de0601b1" data-type="p" data-lines="1"><a href="/föö" title="f&amp;ouml;&amp;ouml;">foo</a></p>
 
 <p data-sign="br2" data-type="br" data-lines="2">&nbsp;</p>
 "
@@ -1376,7 +1376,7 @@ exports[`engine > CommonMark-200 1`] = `
 `;
 
 exports[`engine > CommonMark-201 1`] = `
-"<p data-sign="4ca3b13f4f2b8db70dc0351c6501d621b76a03ba8e877e88f5d3804fe0b9c9071" data-type="p" data-lines="1"><a href="&#60;bar&#62;(baz)">foo</a></p>
+"<p data-sign="4ca3b13f4f2b8db70dc0351c6501d621b76a03ba8e877e88f5d3804fe0b9c9071" data-type="p" data-lines="1"><a href="<bar>(baz)">foo</a></p>
 "
 `;
 

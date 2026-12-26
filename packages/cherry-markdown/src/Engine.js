@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import HookCenter from './core/HookCenter';
+import HookCenter, { isProtoOfParagraphBase } from './core/HookCenter';
 import hooksConfig from './core/HooksConfig';
 import NestedError, { $expectTarget, $expectInherit, $expectInstance } from './utils/error';
 import CryptoJS from 'crypto-js';
@@ -97,11 +97,12 @@ export default class Engine {
   $clearUrlRenderCache() {
     this.hashCache.clear();
     this.hooks.paragraph.forEach((hook) => {
-      if (hook instanceof ParagraphBase) {
-        hook.resetCache();
+      if (isProtoOfParagraphBase(hook.constructor)) {
+        const paragraph = /** @type {ParagraphBase} */ (hook);
+        paragraph.resetCache();
         // ParagraphBase also stores complete rendered subtrees (e.g. nested blockquotes).
-        hook.cacheData = {};
-        hook.cacheDataMap = [];
+        paragraph.cacheData = {};
+        paragraph.cacheDataMap = [];
       }
     });
     this.urlCacheDirty = false;

@@ -74,7 +74,7 @@ function isProtoOfSyntaxBase(value) {
  * @param {any} value
  * @returns { value is typeof ParagraphBase }
  */
-function isProtoOfParagraphBase(value) {
+export function isProtoOfParagraphBase(value) {
   return (
     Object.prototype.isPrototypeOf.call(ParagraphBase, value) ||
     (typeof value === 'function' && value[PARAGRAPH_HOOK] === true && value.HOOK_TYPE === ParagraphBase.HOOK_TYPE)

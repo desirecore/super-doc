@@ -27,6 +27,19 @@ describe('rendering hardening', () => {
     vi.unstubAllGlobals();
   });
 
+  it('resolves nested URL cache entries completely and leaves cyclic entries unresolved', () => {
+    const url = 'https://example.com/nested?test=1';
+    const inner = UrlCache.set(url);
+    const outer = UrlCache.set(inner);
+    expect(UrlCache.get(outer)).toBe(url);
+    expect(UrlCache.restoreAll(outer)).toBe(url);
+
+    UrlCache.replace(inner, outer);
+    expect(UrlCache.get(outer)).toBeUndefined();
+    expect(UrlCache.restoreAll(outer)).toBe(outer);
+    UrlCache.replace(inner, url);
+  });
+
   it('escapes fenced-code language information before cache restoration', () => {
     const html = createEngine().makeHtml('```"><img src=x onerror=alert(1)>1\nx\n```');
     expect(findUnsafeAttributes(html)).toHaveLength(0);

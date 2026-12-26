@@ -156,16 +156,7 @@ export default class Image extends SyntaxBase {
       content: [
         '\\[([^\\n]*?)\\]', // ?<alt>
         '[ \\t]*', // any spaces
-        `${
-          '(?:' +
-          '\\(' +
-          LINK_DESTINATION_RULE +
-          LINK_TITLE_RULE +
-          '\\)' +
-          '|' + // or
-          '\\[('
-        }${NOT_ALL_WHITE_SPACES_INLINE})\\]` + // ?<ref> global ref
-          ')',
+        `(?:\\(${LINK_DESTINATION_RULE}${LINK_TITLE_RULE}\\)|\\[(${NOT_ALL_WHITE_SPACES_INLINE})\\])`, // destination or global ref
       ].join(''),
       end: '({[^{}]+?})?', // extend attrs e.g. {width=50 height=60}
     };

@@ -478,9 +478,8 @@ function decodeSchemeEntities(url) {
   // 解码两轮：HtmlBlock 会先把 `&colon;` 转义成 `&amp;colon;`，
   // 单轮解码无法还原这种双重编码后的协议名
   for (let i = 0; i < 2; i += 1) {
-    decoded = unescapeHTMLHexEntities(unescapeHTMLNumberEntities(decoded)).replace(
-      /&(\w+);?/g,
-      (match, name) => (Object.prototype.hasOwnProperty.call(schemeEntityMap, name) ? schemeEntityMap[name] : match),
+    decoded = unescapeHTMLHexEntities(unescapeHTMLNumberEntities(decoded)).replace(/&(\w+);?/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(schemeEntityMap, name) ? schemeEntityMap[name] : match,
     );
   }
   return decoded;

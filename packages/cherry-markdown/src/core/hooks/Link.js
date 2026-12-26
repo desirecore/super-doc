@@ -87,7 +87,7 @@ export default class Link extends SyntaxBase {
     let processedURL = link
       .trim()
       .replace(/~1D/g, '~D')
-      .replace(/\\([\[\]()])/g, '$1'); // 还原替换的$符号
+      .replace(/\\([[\]()])/g, '$1'); // 还原替换的$符号
     const processedText = coreText.replace(/~1D/g, '~D'); // 还原替换的$符号
     // text可能是html标签，依赖htmlBlock进行处理
     if (isValidScheme(UrlCache.get(processedURL) ?? processedURL)) {

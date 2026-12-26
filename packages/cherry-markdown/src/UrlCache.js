@@ -22,7 +22,9 @@ const cherryInnerLinkRegex = /^cherry-inner:\/\/([0-9a-f]+)$/i;
 export function urlProcessorProxy(urlProcessor) {
   return function (url, srcType, callback) {
     if (UrlCache.isInnerLink(url)) {
-      const newUrl = urlProcessor(UrlCache.get(url), srcType, callback);
+      const originalUrl = UrlCache.get(url);
+      if (typeof originalUrl !== 'string') return url;
+      const newUrl = urlProcessor(originalUrl, srcType, callback);
       return UrlCache.replace(url, newUrl);
     }
     return urlProcessor(url, srcType, callback);
@@ -56,11 +58,17 @@ export default class UrlCache {
    * @returns
    */
   static get(innerUrl) {
-    const [, urlSign] = innerUrl.match(cherryInnerLinkRegex) ?? [];
-    if (!urlSign) {
-      return;
+    let url = innerUrl;
+    const visited = new Set();
+    while (UrlCache.isInnerLink(url)) {
+      const [, urlSign] = url.match(cherryInnerLinkRegex);
+      if (visited.has(urlSign)) return;
+      visited.add(urlSign);
+      url = urlCache[urlSign];
+      if (typeof url !== 'string') return;
     }
-    return urlCache[urlSign];
+    // Validation and restoration must see the terminal URL in the same pass.
+    return visited.size ? url : undefined;
   }
 
   /**
