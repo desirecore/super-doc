@@ -540,9 +540,7 @@ export default class Previewer {
     };
     addEvent(domContainer, 'scroll', this.onScroll, false);
     this.wheelHandler = () => {
-      this.disableScrollListener = false;
-      cancelAnimationFrame(this.animation.timer);
-      this.animation.timer = 0;
+      this.$cancelScrollAnimation();
     };
     addEvent(domContainer, 'wheel', this.wheelHandler, false);
   }
@@ -1057,6 +1055,7 @@ export default class Previewer {
    * @param {'auto'|'smooth'|'instant'} behavior 滚动方式
    */
   scrollToTop(scrollTop, behavior = 'auto') {
+    this.$cancelScrollAnimation();
     const previewDom = this.getDomContainer();
     const scrollDom = this.getDomCanScroll(previewDom);
     scrollDom.scrollTo({
@@ -1094,6 +1093,7 @@ export default class Previewer {
     if (target === false) {
       return false;
     }
+    this.$cancelScrollAnimation();
     this.cancelAnchorScroll?.();
 
     let cancelled = false;
@@ -1207,6 +1207,10 @@ export default class Previewer {
    * @param { Number } targetY 目标位置
    */
   $scrollAnimation(targetY) {
+    if (this.isDestroyed || !Number.isFinite(targetY)) {
+      this.$cancelScrollAnimation();
+      return;
+    }
     this.animation.destinationTop = targetY;
     if (this.animation.timer) {
       return;
@@ -1214,19 +1218,37 @@ export default class Previewer {
     const animationHandler = () => {
       const dom = this.getDomContainer();
       const currentTop = dom.scrollTop;
-      const delta = this.animation.destinationTop - currentTop;
+      // 行偏移可能落在滚动范围之外，且布局变化会改变可滚动高度。
+      const maxTop = Math.max(0, dom.scrollHeight - dom.clientHeight);
+      const destinationTop = Math.max(0, Math.min(this.animation.destinationTop, maxTop));
+      const delta = destinationTop - currentTop;
       // 100毫秒内完成动画
-      const move = Math.ceil(Math.min(Math.abs(delta), Math.max(1, Math.abs(delta) / (100 / 16.7))));
-      if (delta === 0 || currentTop >= dom.scrollHeight || move > Math.abs(delta)) {
-        cancelAnimationFrame(this.animation.timer);
+      const distance = Math.abs(delta);
+      if (distance < 1) {
         this.animation.timer = 0;
         return;
       }
+      const move = Math.min(distance, Math.ceil(Math.max(1, distance / (100 / 16.7))));
       this.disableScrollListener = true;
-      this.getDomContainer().scrollTo(null, currentTop + (delta / Math.abs(delta)) * move);
+      dom.scrollTo({ top: currentTop + Math.sign(delta) * move, left: 0, behavior: 'instant' });
+      // 浏览器会限制或舍入 scrollTop；无进展就停止，避免无限安排动画帧。
+      if (dom.scrollTop === currentTop) {
+        this.$cancelScrollAnimation();
+        return;
+      }
+      if (Math.abs(destinationTop - dom.scrollTop) < 1) {
+        this.animation.timer = 0;
+        return;
+      }
       this.animation.timer = requestAnimationFrame(animationHandler);
     };
     this.animation.timer = requestAnimationFrame(animationHandler);
+  }
+
+  $cancelScrollAnimation() {
+    if (this.animation.timer) cancelAnimationFrame(this.animation.timer);
+    this.animation.timer = 0;
+    this.disableScrollListener = false;
   }
 
   scrollToLineNum(lineNum, linePercent) {
@@ -1351,6 +1373,6 @@ export default class Previewer {
     this.previewerBubble?.destroy();
     this.lazyLoadImg?.destroy();
     clearTimeout(this.syncScrollLockTimer);
-    if (this.animation.timer) cancelAnimationFrame(this.animation.timer);
+    this.$cancelScrollAnimation();
   }
 }
