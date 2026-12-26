@@ -116,8 +116,14 @@ export function getUsageMode(resource?: vscode.Uri): UsageMode {
 }
 
 export function getTheme(globalState: Pick<vscode.Memento, 'get'>, resource?: vscode.Uri): CherryTheme {
+  const config = configuration(resource);
+  if (config.get('ThemeMode') === 'vscode') {
+    const kind = vscode.window.activeColorTheme.kind;
+    const dark = kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast;
+    return normalizeTheme(config.get(dark ? 'DarkTheme' : 'LightTheme', dark ? 'dark' : 'default'));
+  }
   const stored = globalState.get<unknown>(THEME_STATE_KEY);
-  return stored === undefined ? normalizeTheme(configuration(resource).get('Theme')) : normalizeTheme(stored);
+  return stored === undefined ? normalizeTheme(config.get('Theme')) : normalizeTheme(stored);
 }
 
 /** Preserve a user's legacy global preference without trusting a workspace setting. */
@@ -180,7 +186,13 @@ export async function migrateImageUploadMode(globalState: Pick<vscode.Memento, '
 }
 
 export function getCustomUploader(resource?: vscode.Uri): CustomUploader | undefined {
-  return configuration(resource).get<CustomUploader>('CustomUploader');
+  const inspected = configuration(resource).inspect<CustomUploader>('CustomUploader');
+  // Upload endpoints and credentials are one setting. Never merge a workspace URL with user headers.
+  if (vscode.workspace.isTrusted) {
+    if (inspected?.workspaceFolderValue !== undefined) return inspected.workspaceFolderValue;
+    if (inspected?.workspaceValue !== undefined) return inspected.workspaceValue;
+  }
+  return inspected?.globalValue;
 }
 
 export function getAssetDirectory(resource?: vscode.Uri): string {

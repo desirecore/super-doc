@@ -7,7 +7,7 @@ import json from '@rollup/plugin-json';
 import typescript from 'rollup-plugin-typescript2';
 
 import { resolve as _resolve, join, dirname, basename, extname } from 'path';
-import { mkdirSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 
 import glob from 'glob';
@@ -132,6 +132,8 @@ async function buildAddons(entries) {
     outputs.forEach((output) => {
       const fileNameOnly = basename(output.fileName);
       const targetPath = join(declarationDir, fileNameOnly);
+      // build:types already generates declarations that share the editor's hook base classes.
+      if (fileNameOnly.endsWith('.d.ts') && existsSync(targetPath)) return;
       console.log('[addons build] writing %s %s', output.type, targetPath);
       mkdirSync(declarationDir, {
         recursive: true,
@@ -141,6 +143,7 @@ async function buildAddons(entries) {
     esmOutputs.forEach((output) => {
       const fileNameOnly = basename(output.fileName);
       const targetPath = join(declarationDir, fileNameOnly);
+      if (fileNameOnly.endsWith('.d.ts') && existsSync(targetPath)) return;
       console.log('[addons build] writing %s %s', output.type, targetPath);
       mkdirSync(declarationDir, {
         recursive: true,

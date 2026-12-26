@@ -53,7 +53,7 @@ export const configureMathJax = (usePlugins) => {
         ['\\[', '\\]'],
       ],
       tags: 'ams',
-      packages: { '[+]': ['noerrors', 'cancel', 'color'] },
+      packages: { '[+]': usePlugins ? ['noerrors', 'cancel', 'color', 'boldsymbol'] : ['noerrors', 'cancel', 'color'] },
       macros: {
         bm: ['{\\boldsymbol{#1}}', 1],
       },
@@ -84,5 +84,19 @@ export const escapeFormulaPunctuations = (formula) => {
   });
   return $formula;
 };
+
+/**
+ * Display the original formula when rendering fails, making invalid control characters visible.
+ * @param {string} formula
+ * @param {boolean} displayMode
+ */
+export function renderMathFallback(formula, displayMode) {
+  const delimiter = displayMode ? '$$' : '$';
+  const body = escapeFormulaPunctuations(formula).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, (char) => {
+    const hex = char.charCodeAt(0).toString(16).padStart(2, '0');
+    return `<span class="cherry-math-error" style="color:red">\\x${hex}</span>`;
+  });
+  return `${delimiter}${body}${delimiter}`;
+}
 
 export default {};

@@ -16,6 +16,21 @@ function sameUri(left: vscode.Uri | undefined, right: vscode.Uri | undefined): b
   return left?.toString() === right?.toString();
 }
 
+export function isPreviewEditEnabled(
+  targetEditor: vscode.TextEditor | undefined,
+  activeEditor: vscode.TextEditor | undefined,
+  panelActive: boolean,
+  visibleEditors: readonly vscode.TextEditor[],
+): boolean {
+  const document = targetEditor?.document;
+  if (!document || document.isClosed || document.languageId !== 'markdown') return false;
+  if (activeEditor) {
+    return activeEditor.document.languageId === 'markdown' && sameUri(activeEditor.document.uri, document.uri);
+  }
+  // Focusing the preview clears activeTextEditor even though its Markdown editor is still visible.
+  return panelActive && visibleEditors.some((editor) => sameUri(editor.document.uri, document.uri));
+}
+
 function uriDirectory(uri: vscode.Uri): vscode.Uri {
   return uri.with({ path: path.posix.dirname(uri.path), query: '', fragment: '' });
 }
@@ -43,6 +58,7 @@ class CherryMarkdownPreview implements vscode.Disposable {
       vscode.workspace.onDidChangeTextDocument((event) => this.handleDocumentChange(event)),
       vscode.window.onDidChangeTextEditorVisibleRanges((event) => this.handleVisibleRangesChange(event)),
       vscode.workspace.onDidChangeConfiguration((event) => this.handleConfigurationChange(event)),
+      vscode.window.onDidChangeActiveColorTheme(() => void this.postEditorState('editor-change')),
     );
     void this.handleActiveEditorChange(vscode.window.activeTextEditor);
   }
@@ -68,6 +84,7 @@ class CherryMarkdownPreview implements vscode.Disposable {
     this.panel = vscode.window.createWebviewPanel('cherrymarkdown.preview', this.getTitle(), vscode.ViewColumn.Two, {
       enableScripts: true,
       enableForms: false,
+      enableFindWidget: true,
       retainContextWhenHidden: false,
       localResourceRoots: this.getResourceRoots(),
     });
@@ -78,7 +95,9 @@ class CherryMarkdownPreview implements vscode.Disposable {
     this.panel.onDidDispose(() => this.resetPanel(), undefined, this.context.subscriptions);
     this.panel.onDidChangeViewState(
       ({ webviewPanel }) => {
-        if (webviewPanel.visible && this.webviewReady) void this.postEditorState('editor-change');
+        if (webviewPanel.visible && this.webviewReady) {
+          void this.postEditorState('editor-change').then(() => this.postEditState());
+        }
       },
       undefined,
       this.context.subscriptions,
@@ -109,9 +128,7 @@ class CherryMarkdownPreview implements vscode.Disposable {
       switch (message.type) {
         case 'ready':
           this.webviewReady = true;
-          void this.postEditorState('editor-init').then(() =>
-            this.postMessage({ cmd: this.isEditEnabled() ? 'enable-edit' : 'disable-edit', data: {} }),
-          );
+          void this.postEditorState('editor-init').then(() => this.postEditState());
           return;
         case 'preview-scroll':
           this.revealEditorLine(message.data);
@@ -168,16 +185,20 @@ class CherryMarkdownPreview implements vscode.Disposable {
       }
       return;
     }
-    if (this.panel) await this.postMessage({ cmd: 'disable-edit', data: {} });
+    if (this.panel) await this.postEditState();
   }
 
   private isEditEnabled(): boolean {
-    const active = vscode.window.activeTextEditor;
-    return Boolean(
-      active?.document.languageId === 'markdown' &&
-      this.targetEditor &&
-      sameUri(active.document.uri, this.targetEditor.document.uri),
+    return isPreviewEditEnabled(
+      this.targetEditor,
+      vscode.window.activeTextEditor,
+      this.panel?.active ?? false,
+      vscode.window.visibleTextEditors,
     );
+  }
+
+  private async postEditState(): Promise<void> {
+    await this.postMessage({ cmd: this.isEditEnabled() ? 'enable-edit' : 'disable-edit', data: {} });
   }
 
   private async handleDocumentChange(event: vscode.TextDocumentChangeEvent): Promise<void> {
@@ -204,6 +225,9 @@ class CherryMarkdownPreview implements vscode.Disposable {
 
   private async handleConfigurationChange(event: vscode.ConfigurationChangeEvent): Promise<void> {
     if (!this.targetEditor) return;
+    if (this.panel && event.affectsConfiguration('cherryMarkdown', this.targetEditor.document.uri)) {
+      await this.postEditorState('editor-change');
+    }
     if (
       !this.panel &&
       event.affectsConfiguration('cherryMarkdown.Usage', this.targetEditor.document.uri) &&
@@ -293,7 +317,24 @@ class CherryMarkdownPreview implements vscode.Disposable {
   }
 
   private async updateTheme(theme: string): Promise<void> {
-    await this.context.globalState.update(THEME_STATE_KEY, theme);
+    const resource = this.targetEditor?.document.uri;
+    if (!resource) return;
+    try {
+      await this.context.globalState.update(THEME_STATE_KEY, theme);
+      const config = vscode.workspace.getConfiguration('cherryMarkdown', resource);
+      if (config.get('ThemeMode') === 'vscode') {
+        const inspected = config.inspect('ThemeMode');
+        const target =
+          inspected?.workspaceFolderValue !== undefined
+            ? vscode.ConfigurationTarget.WorkspaceFolder
+            : inspected?.workspaceValue !== undefined
+              ? vscode.ConfigurationTarget.Workspace
+              : vscode.ConfigurationTarget.Global;
+        await config.update('ThemeMode', 'manual', target);
+      }
+    } catch (error) {
+      this.reportError('change-theme', error);
+    }
     await this.postEditorState('editor-change');
   }
 

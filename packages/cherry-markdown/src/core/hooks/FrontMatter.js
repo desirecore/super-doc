@@ -32,18 +32,21 @@ export default class FrontMatter extends ParagraphBase {
       try {
         // 优先按 JSON 格式解析
         frontmatter = JSON.parse(content.trim());
+        if (!frontmatter || typeof frontmatter !== 'object' || Array.isArray(frontmatter)) {
+          return match;
+        }
       } catch (error) {
         // 按 k:v[\nk:v]* 格式解析
         const lines = content.trim().split('\n');
-        frontmatter = {};
+        frontmatter = Object.create(null);
         lines.forEach((line) => {
-          const [key, value] = line.split(':');
-          if (typeof key === 'string' && typeof value === 'string') {
-            if (key.length > 1024) {
-              // maximum key length 1024
-              return;
-            }
-            frontmatter[key.trim()] = value.trim();
+          const separator = line.indexOf(':');
+          if (separator <= 0) {
+            return;
+          }
+          const key = line.slice(0, separator).trim();
+          if (key && key.length <= 1024) {
+            frontmatter[key] = line.slice(separator + 1).trim();
           }
         });
       }
@@ -53,7 +56,10 @@ export default class FrontMatter extends ParagraphBase {
       }
       // update font-size
       if ('font-size' in frontmatter || 'fontSize' in frontmatter) {
-        this.$engine.$cherry.previewer.getDom().style.fontSize = frontmatter['font-size'] || frontmatter.fontSize;
+        const preview = this.$engine.$cherry.previewer?.getDom();
+        if (preview) {
+          preview.style.fontSize = frontmatter['font-size'] || frontmatter.fontSize;
+        }
       }
       const html = `<p data-sign="${sign}" data-type="frontMatter" data-lines="${lineCount}" data-content="${escapeHTMLSpecialChar(
         JSON.stringify(frontmatter),
@@ -68,7 +74,9 @@ export default class FrontMatter extends ParagraphBase {
   }
 
   rule() {
-    const ret = { begin: '^\\s*-{3}[^\\n]*\\n', end: '\\n-{3}[^\\n]*\\n', content: '([\\s\\S]+?)' };
+    // 分隔行必须恰好是三个连字符，两侧只允许水平空白，且空白不能跨行。
+    // 更长的分割线（------）或带后缀的行（---#）不是 front matter。
+    const ret = { begin: '^\\h*-{3}\\h*\\n', end: '\\n\\h*-{3}\\h*\\n', content: '([\\s\\S]+?)' };
     ret.reg = compileRegExp(ret, 'g', true);
     return ret;
   }

@@ -1,4 +1,4 @@
-import { Configuration } from '@rspack/core';
+import { Configuration, CopyRspackPlugin } from '@rspack/core';
 import * as path from 'path';
 import * as fs from 'fs';
 
@@ -63,6 +63,9 @@ const extensionConfig: Configuration = {
   },
 };
 
+// MathJax loads these modules at runtime from paths beside its bundled entry point.
+const mathJaxRoot = path.dirname(require.resolve('mathjax/es5/tex-svg.js'));
+
 // Webview 配置 (浏览器环境)
 const webviewConfig: Configuration = {
   target: 'web',
@@ -78,6 +81,15 @@ const webviewConfig: Configuration = {
     clean: false,
   },
   devtool: isProduction ? 'hidden-source-map' : 'source-map',
+  plugins: [
+    new CopyRspackPlugin({
+      patterns: [
+        { from: path.join(mathJaxRoot, 'input/asciimath.js'), to: 'input/asciimath.js' },
+        { from: path.join(mathJaxRoot, 'input/tex/extensions'), to: 'input/tex/extensions' },
+        { from: path.join(mathJaxRoot, 'ui/safe.js'), to: 'ui/safe.js' },
+      ],
+    }),
+  ],
   resolve: {
     extensions: ['.ts', '.js'],
   },

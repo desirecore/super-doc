@@ -33,6 +33,7 @@ const createModeHarness = () => {
 
   const previewer = Object.create(Previewer.prototype) as Previewer & Record<string, any>;
   Object.assign(previewer, {
+    layoutTimers: new Set(),
     options: {
       previewerDom,
       virtualDragLineDom: dragDom,

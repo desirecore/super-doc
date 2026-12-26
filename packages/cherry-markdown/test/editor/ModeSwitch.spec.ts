@@ -24,6 +24,7 @@ const createPreviewerHarness = () => {
     setRealLayout: (editorWidth: string, previewerWidth: string) => void;
   };
   Object.assign(previewer, {
+    layoutTimers: new Set(),
     options: {
       previewerDom,
       virtualDragLineDom: dragDom,

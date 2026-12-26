@@ -26,5 +26,10 @@
   "backfillImageProps.enumDescriptions.isNotBorder": "不为图片添加边框",
   "backfillImageProps.enumDescriptions.isShadow": "为图片添加阴影",
   "backfillImageProps.enumDescriptions.isRadius": "为图片添加圆角",
-  "backfillImageProps.description": "图片回填属性，可配置边框、阴影或圆角。"
+  "backfillImageProps.description": "图片回填属性，可配置边框、阴影或圆角。",
+  "themeMode.description": "手动选择 Cherry 主题，或跟随 VS Code 颜色主题。在 Cherry 中选择主题会切回手动模式。",
+  "lightTheme.description": "浅色及高对比度浅色 VS Code 主题使用的 Cherry 主题。",
+  "darkTheme.description": "深色及高对比度深色 VS Code 主题使用的 Cherry 主题。",
+  "customUploader.format.description": "请求格式：binary 直接发送文件字节（默认）；multipart 发送文件表单，支持 PicGo 2.4.0+。",
+  "customUploader.fieldName.description": "multipart 文件字段名（默认 files，PicGo 要求使用 files）。Content-Type 边界和 Content-Length 由插件自动生成。"
 }

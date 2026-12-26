@@ -77,6 +77,36 @@ describe('core/HookCenter', () => {
     vi.clearAllMocks();
   });
 
+  it('registers standalone paragraph addons without colliding with internal cache keys', async () => {
+    vi.resetModules();
+    const { default: Checklist } = await import('../../src/addons/advance/cherry-tapd-checklist-plugin');
+    const { default: Table } = await import('../../src/addons/advance/cherry-tapd-table-plugin');
+    const { default: ExternalParagraph } = await import('../../src/core/ParagraphBase');
+    expect(ParagraphBase.isPrototypeOf(Checklist)).toBe(false);
+
+    class LocalParagraph extends ParagraphBase {
+      static HOOK_NAME = 'localParagraph';
+
+      constructor() {
+        super({ needCache: true });
+      }
+    }
+
+    class Uncached extends ExternalParagraph {
+      static HOOK_NAME = 'uncached';
+    }
+
+    ParagraphBase.resetCacheCounter();
+    const hookCenter = createHookCenter(
+      [LocalParagraph],
+      createEditorConfig({ customSyntax: { checklist: Checklist, uncached: Uncached, table: { syntaxClass: Table } } }),
+    );
+    const hooks = hookCenter.getHookList().paragraph as ParagraphBase[];
+    expect(hooks.map((hook) => hook.getName())).toEqual(['localParagraph', 'tapdCheckList', 'uncached', 'tapdTable']);
+    expect(hooks.map((hook) => hook.cacheKey)).toEqual(['~~C0', '~~C1', undefined, '~~C2']);
+    expect(createHookCenter().register(() => new Table(), createEditorConfig())).toBe(WARN_NOT_A_VALID_HOOK);
+  });
+
   describe('constructor', () => {
     it('应该正确初始化基本属性', () => {
       const hookCenter = createHookCenter([createMockHookClass('testHook')]);

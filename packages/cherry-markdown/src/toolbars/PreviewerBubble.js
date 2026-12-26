@@ -63,47 +63,68 @@ export default class PreviewerBubble {
   init() {
     // 记录cherry外层容器的overflow属性，在后续的操作中会临时修改overflow属性，所以需要先记录
     this.oldWrapperDomOverflow = this.previewer.$cherry.wrapperDom.style.overflow;
-    this.previewerDom.addEventListener('click', this.$onClick.bind(this));
-    this.previewerDom.addEventListener('mouseover', this.$onMouseOver.bind(this));
-    // this.previewerDom.addEventListener('mouseout', this.$onMouseOut.bind(this));
+    this.domListenerCleanups = [];
+    this.addDomListener(this.previewerDom, 'click', this.$onClick.bind(this));
+    this.addDomListener(this.previewerDom, 'mouseover', this.$onMouseOver.bind(this));
 
-    document.addEventListener('mousedown', (event) => {
+    this.addDomListener(document, 'mousedown', (event) => {
       Object.values(this.bubbleHandler).forEach((handler) => handler.emit('mousedown', event));
     });
-    document.addEventListener('mouseup', (event) => {
+    this.addDomListener(document, 'mouseup', (event) => {
       Object.values(this.bubbleHandler).forEach((handler) =>
         handler.emit('mouseup', event, () => this.$removeAllPreviewerBubbles('click')),
       );
     });
-    document.addEventListener('mousemove', (event) => {
+    this.addDomListener(document, 'mousemove', (event) => {
       Object.values(this.bubbleHandler).forEach((handler) => handler.emit('mousemove', event));
     });
-    document.addEventListener('keyup', (event) => {
+    this.addDomListener(document, 'keyup', (event) => {
       Object.values(this.bubbleHandler).forEach((handler) => handler.emit('keyup', event));
     });
 
-    this.$cherry.$event.on('editor.size.change', () => {
+    this.onEditorSizeChange = () => {
       Object.values(this.bubbleHandler).forEach((handler) => handler.emit('resize', {}));
-    });
+    };
+    this.$cherry.$event.on('editor.size.change', this.onEditorSizeChange);
 
-    this.previewerDom.addEventListener(
+    this.addDomListener(
+      this.previewerDom,
       'scroll',
       (event) => {
         Object.values(this.bubbleHandler).forEach((handler) => handler.emit('scroll', event));
       },
       true,
     );
-    this.$cherry.$event.on('previewerClose', () => this.$removeAllPreviewerBubbles());
-    this.previewer.options.afterUpdateCallBack.push(() => {
-      // 检查表格处理器是否需要重新创建
+    this.onPreviewerClose = () => this.$removeAllPreviewerBubbles();
+    this.$cherry.$event.on('previewerClose', this.onPreviewerClose);
+    this.onPreviewUpdate = () => {
       this.$checkAndRecreateTableHandlers();
-
       Object.values(this.bubbleHandler).forEach((handler) =>
         handler.emit('previewUpdate', () => this.$removeAllPreviewerBubbles()),
       );
-    });
-    this.previewerDom.addEventListener('change', this.$onChange.bind(this));
+    };
+    this.previewer.options.afterUpdateCallBack.push(this.onPreviewUpdate);
+    this.addDomListener(this.previewerDom, 'change', this.$onChange.bind(this));
     this.removeHoverBubble = debounce(() => this.$removeAllPreviewerBubbles('hover'), 400);
+  }
+
+  addDomListener(target, type, handler, capture = false) {
+    target.addEventListener(type, handler, capture);
+    this.domListenerCleanups.push(() => target.removeEventListener(type, handler, capture));
+  }
+
+  destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    this.removeHoverBubble.cancel();
+    this.$removeAllPreviewerBubbles();
+    this.domListenerCleanups.forEach((cleanup) => cleanup());
+    this.domListenerCleanups.length = 0;
+    this.$cherry.$event.off('editor.size.change', this.onEditorSizeChange);
+    this.$cherry.$event.off('previewerClose', this.onPreviewerClose);
+    const callbacks = this.previewer.options.afterUpdateCallBack;
+    const index = callbacks.indexOf(this.onPreviewUpdate);
+    if (index !== -1) callbacks.splice(index, 1);
   }
 
   /**
@@ -251,8 +272,8 @@ export default class PreviewerBubble {
       return;
     }
     const { target } = e;
-    // 先计算是previewer中第几个checkbox
-    const list = Array.from(this.previewerDom.querySelectorAll('.ch-icon-square, .ch-icon-check'));
+    // 只统计列表项内的 checkbox，避免 index 错乱，导致勾选错位
+    const list = Array.from(this.previewerDom.querySelectorAll('li .ch-icon-square, li .ch-icon-check'));
     this.checkboxIdx = list.indexOf(target);
 
     // 然后找到Editor中对应的`- []`或者`- [ ]`进行修改
@@ -308,6 +329,9 @@ export default class PreviewerBubble {
         this.$hasEditor() // 流式渲染场景下没有 editor，跳过 drawio 编辑
       ) {
         if (!this.beginChangeDrawioImg(target)) {
+          return;
+        }
+        if (!this.previewer.$cherry.options.drawioIframeUrl) {
           return;
         }
         const xmlData = decodeURI(target.getAttribute('data-xml'));
@@ -698,6 +722,7 @@ export default class PreviewerBubble {
     // 保存原始的remove方法
     const originalRemove = imgSizeHandler.remove;
     imgSizeHandler.remove = () => {
+      imgSizeHandler.remove = originalRemove;
       this.$cherry.$event.off('editor.size.change', updateHandler);
       // 调用原始的remove方法
       return originalRemove.call(imgSizeHandler);
@@ -980,6 +1005,7 @@ export default class PreviewerBubble {
     this.$cherry.$event.on('editor.size.change', updateHandler);
     const originalRemove = imgSizeHandler.remove;
     imgSizeHandler.remove = () => {
+      imgSizeHandler.remove = originalRemove;
       this.$cherry.$event.off('editor.size.change', updateHandler);
       return originalRemove.call(imgSizeHandler);
     };

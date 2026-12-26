@@ -1,4 +1,5 @@
 import axios from 'axios';
+import FormData from 'form-data';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { getAssetDirectory, getBackfillImageProps, getCustomUploader, getImageUploadMode } from '../config';
@@ -86,6 +87,7 @@ export function parseUploadResponse(data: unknown): string {
   if (typeof data === 'string') candidates.push(data);
   else if (data && typeof data === 'object') {
     const record = data as Record<string, unknown>;
+    if (record.success === false) throw new Error('Upload server reported failure.');
     candidates.push(record.url);
     if (Array.isArray(record.result)) candidates.push(record.result[0]);
     if (typeof record.data === 'string') candidates.push(record.data);
@@ -226,7 +228,7 @@ export const uploadFileHandler = async (
       if (uploader?.enable !== true || !uploader.url) throw new Error('Custom uploader is not configured.');
       const headers = normalizeHeaders(uploader.headers);
       const uploadUrl = parseHttpUrl(uploader.url, 'Custom uploader URL').toString();
-      if (uploader.protocol === 'picgo') {
+      if (uploader.protocol === 'picgo' && uploader.format === undefined) {
         if (selected.uri.scheme !== 'file') throw new Error('PicGo uploads require a local file.');
         const response = await axios.post<unknown>(
           uploadUrl,
@@ -243,13 +245,34 @@ export const uploadFileHandler = async (
         result.url = parseUploadResponse(response.data);
         return result;
       }
-      if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/octet-stream';
-      if (!headers['X-File-Name'] && !headers['x-file-name']) headers['X-File-Name'] = selected.name;
-      const response = await axios.post<unknown>(uploadUrl, Buffer.from(await readUploadFile(selected)), {
+      if (uploader.format !== undefined && uploader.format !== 'binary' && uploader.format !== 'multipart') {
+        throw new Error('The uploader format must be binary or multipart.');
+      }
+      let body: Buffer = Buffer.from(await readUploadFile(selected));
+      if (uploader.format === 'multipart') {
+        const fieldName = uploader.fieldName ?? 'files';
+        if (typeof fieldName !== 'string' || !/^[a-z0-9_.[\]-]{1,64}(?![\s\S])/i.test(fieldName)) {
+          throw new Error('Invalid multipart upload field name.');
+        }
+        const form = new FormData();
+        form.append(fieldName, body, {
+          filename: selected.name,
+          contentType: selected.type || 'application/octet-stream',
+        });
+        for (const header of Object.keys(headers)) {
+          if (header.toLowerCase() === 'content-type') delete headers[header];
+        }
+        headers['Content-Type'] = form.getHeaders()['content-type'];
+        body = form.getBuffer();
+      } else {
+        if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/octet-stream';
+        if (!headers['X-File-Name'] && !headers['x-file-name']) headers['X-File-Name'] = selected.name;
+      }
+      const response = await axios.post<unknown>(uploadUrl, body, {
         headers,
         responseType: 'json',
         timeout: UPLOAD_TIMEOUT_MS,
-        maxBodyLength: MAX_UPLOAD_BYTES,
+        maxBodyLength: body.length,
         maxContentLength: MAX_RESPONSE_BYTES,
         maxRedirects: 0,
       });

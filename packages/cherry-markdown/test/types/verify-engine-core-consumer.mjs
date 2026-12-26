@@ -16,7 +16,7 @@ const engineRollupConfig = readFileSync(engineRollupConfigPath, 'utf8');
 const rollupBaseConfig = readFileSync(rollupBaseConfigPath, 'utf8');
 const consumerSource = readFileSync(resolve(testDirectory, 'engine-core-consumer.ts'), 'utf8');
 const coreEntryFileBase = basename(entryPath, '.js');
-const coreWrapperTypePath = `./types/${coreEntryFileBase}`;
+const coreWrapperTypePath = `./types/${coreEntryFileBase}.js`;
 
 assert.match(
   entrySource,
@@ -27,13 +27,13 @@ assert.ok(
   engineRollupConfig.includes("input: isCoreBuild ? 'src/index.engine.core.js' : 'src/index.engine.js',"),
   'the core ESM bundle must originate from index.engine.core.js',
 );
-assert.equal(coreWrapperTypePath, './types/index.engine.core');
+assert.equal(coreWrapperTypePath, './types/index.engine.core.js');
 assert.ok(
   rollupBaseConfig.includes("const entryFileBase = entryFileName.replace(/\\.js$/, '');"),
   'the declaration wrapper must derive its type alias from the entry filename',
 );
 assert.ok(
-  rollupBaseConfig.includes('from "./types/${entryFileBase}";'),
+  rollupBaseConfig.includes('from "./types/${entryFileBase}.js";'),
   'the declaration wrapper must import the derived inner declaration alias',
 );
 

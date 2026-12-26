@@ -325,26 +325,29 @@ export default class MenuBase {
       const selections = this.editor.editor.getSelections();
       // 判断是不是多选
       this.isSelections = selections.length > 1;
-      // 当onClick返回null、undefined、false时，维持原样
-      const results = selections.map(
-        (selection, index, srcArray) => this.onClick(selection, shortKey, event) || srcArray[index],
-      );
+      const results = selections.map((selection) => this.onClick(selection, shortKey, event));
       if (!this.bubbleMenu && this.updateMarkdown) {
         const hasPromise = results.some((result) => result instanceof Promise);
         if (hasPromise) {
-          // 非下拉菜单按钮保留selection
-          Promise.all(results.map((result) => (result instanceof Promise ? result : Promise.resolve(result)))).then(
-            (resolvedResults) => {
-              const safeResults = resolvedResults.map((result, index) =>
-                result === undefined || result === null ? selections[index] : String(result),
-              );
-              this.editor.editor.replaceSelections(safeResults, 'around');
-              this.editor.editor.focus();
-              this.$afterClick();
-            },
-          );
+          Promise.all(results).then((resolvedResults) => {
+            if (this.$cherry.isDestroyed) return;
+            // While awaiting a menu action, the editor may have a new selection.
+            const currentSelections = this.editor.editor.getSelections();
+            const replacements = currentSelections.map((selection, index) => {
+              const result = resolvedResults[index];
+              return result == null || result === false ? selection : String(result);
+            });
+            if (replacements.some((replacement, index) => replacement !== currentSelections[index])) {
+              this.editor.editor.replaceSelections(replacements, 'around');
+            }
+            this.editor.editor.focus();
+            this.$afterClick();
+          });
         } else {
-          this.editor.editor.replaceSelections(results, 'around');
+          this.editor.editor.replaceSelections(
+            results.map((result, index) => result || selections[index]),
+            'around',
+          );
           this.editor.editor.focus();
           this.$afterClick();
         }

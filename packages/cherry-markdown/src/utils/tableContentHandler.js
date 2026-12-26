@@ -15,6 +15,20 @@
  */
 import { getTableRule, getCodeBlockRule } from '@/utils/regexp';
 
+const splitTableRow = (row) => {
+  const cells = [];
+  let start = 0;
+  for (let index = 0; index < row.length; index++) {
+    // Match the renderer's escaped-pipe rule while preserving source offsets.
+    if (row[index] === '|' && row[index - 1] !== '\\') {
+      cells.push(row.slice(start, index));
+      start = index + 1;
+    }
+  }
+  cells.push(row.slice(start));
+  return cells;
+};
+
 /**
  * 用于在表格上出现编辑区，并提供拖拽行列的功能
  */
@@ -216,17 +230,14 @@ export default class TableHandler {
         }
         return whole.replace(/\|/g, '.');
       });
-    // 增强功能：处理引用语法中的表格
-    // 匹配引用块中的表格语法，支持多层嵌套引用
+    // 从表头行的第一个 > 开始匹配，保证 code 的第一行与 offset 指向同一行。
     const blockquoteTableReg =
-      /(^|\n)(>\s*)+\|[^\n]+\|[^\n]*\n(>\s*)+\|\s*:?[-]+:?[^\n]*\n((>\s*)+\|[^\n]+\|[^\n]*\n?)*/gm;
+      /^(?:>[^\S\n]*)+\|[^\n]+\|[^\n]*\n(?:>[^\S\n]*)+\|[^\S\n]*:?-+[^\n]*(?:\n(?:>[^\S\n]*)+\|[^\n]+\|[^\n]*)*/gm;
     let blockquoteMatch;
     while ((blockquoteMatch = blockquoteTableReg.exec(editorValue)) !== null) {
-      const match = blockquoteMatch[0];
-      const offsetBegin = blockquoteMatch.index + (blockquoteMatch[1] ? blockquoteMatch[1].length : 0);
       tableCodes.push({
-        code: match,
-        offset: offsetBegin,
+        code: blockquoteMatch[0],
+        offset: blockquoteMatch.index,
         type: 'blockquote-markdown',
       });
     }
@@ -351,7 +362,7 @@ export default class TableHandler {
   $getTdOffset(tableCode, isTHead, trIndex, tdIndex, isInBlock = false) {
     const codes = tableCode.split(/\n/);
     const targetTr = isTHead ? 0 : trIndex + 2;
-    const tds = codes[targetTr].split(/\|/);
+    const tds = splitTableRow(codes[targetTr]);
     const needPlus1 = /^\s*$/.test(tds[0]);
     const targetTd = needPlus1 ? tdIndex + 1 : tdIndex;
     const current = tds[targetTd];
@@ -364,7 +375,7 @@ export default class TableHandler {
     // 当前单元格为空时，尝试选中单元格的“中间”位置
     const leadingSpaces =
       trimmedContent.length > 0 ? current.match(/^\s*/)[0].length : Math.floor(current.match(/^\s*/)[0].length / 2);
-    const basePreCh = needPlus1 ? pre.join('|').length + 1 : pre.join('|').length;
+    const basePreCh = pre.join('|').length + (targetTd > 0 ? 1 : 0);
     const actualPreCh = basePreCh + leadingSpaces;
     return {
       preLine: targetTr,
@@ -387,33 +398,15 @@ export default class TableHandler {
     if (!this.$validateBounds(targetTr, codes.length, 'getBlockquoteTdOffset targetTr')) {
       return { preLine: 0, preCh: 0, plusCh: 0, currentTd: '' };
     }
-    // 获取下一行的内容和引用符号
-    const nextLineIndex = targetTr + 1;
-    let originalLine;
-    let cleanLine;
-    let tds;
-    let quoteMatch;
-    if (nextLineIndex < codes.length) {
-      // 使用下一行的数据
-      originalLine = codes[nextLineIndex];
-      quoteMatch = originalLine.match(/^(?:>+\s*)+/);
-      cleanLine = originalLine.replace(/^(?:>+\s*)+/, '');
-      tds = cleanLine.split(/\|/);
-    } else {
-      // 如果没有下一行，使用当前行的数据
-      originalLine = codes[targetTr];
-      quoteMatch = originalLine.match(/^(?:>+\s*)+/);
-      cleanLine = originalLine.replace(/^(?:>+\s*)+/, '');
-      tds = cleanLine.split(/\|/);
-    }
+    const row = codes[targetTr];
+    const quoteLength = row.match(/^(?:>\s*)+/)?.[0].length ?? 0;
+    const tds = splitTableRow(row.slice(quoteLength));
     const needPlus1 = /^\s*$/.test(tds[0]);
     const targetTd = needPlus1 ? tdIndex + 1 : tdIndex;
     if (!this.$validateBounds(targetTd, tds.length, 'getBlockquoteTdOffset targetTd')) {
       return { preLine: targetTr, preCh: 0, plusCh: 0, currentTd: '' };
     }
     const current = tds[targetTd];
-    // 计算引用符号的长度
-    const quoteLength = quoteMatch ? quoteMatch[0].length : 0;
     // 计算目标单元格之前的字符数（包括管道符）
     let preCh = quoteLength;
     // 如果表格以|开头，需要先加上第一个管道符
@@ -429,13 +422,12 @@ export default class TableHandler {
     const trimmedContent = current.trim();
     const leadingSpaces = current.match(/^\s*/)[0].length;
     const actualPreCh = preCh + leadingSpaces;
-    const result = {
-      preLine: (nextLineIndex < codes.length ? nextLineIndex : targetTr) - 1,
+    return {
+      preLine: targetTr,
       preCh: actualPreCh,
       plusCh: trimmedContent.length,
       currentTd: trimmedContent,
     };
-    return result;
   }
 
   /**

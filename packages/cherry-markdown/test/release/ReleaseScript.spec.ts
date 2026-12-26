@@ -3,9 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const releaseScriptPath = resolve(process.cwd(), 'scripts/release.sh');
-const packVerifierPath = resolve(process.cwd(), 'packages/cherry-markdown/build/verify-pack.js');
-const rollupBaseConfigPath = resolve(process.cwd(), 'packages/cherry-markdown/build/rollup.base.config.js');
+const packageDirectory = resolve(__dirname, '../..');
+const releaseScriptPath = resolve(packageDirectory, '../../scripts/release.sh');
+const packVerifierPath = resolve(packageDirectory, 'build/verify-pack.js');
+const rollupBaseConfigPath = resolve(packageDirectory, 'build/rollup.base.config.js');
 
 describe('protected-branch release contract', () => {
   it('never pulls, commits, pushes, or bumps versions from the release script', () => {

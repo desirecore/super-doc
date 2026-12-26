@@ -20,6 +20,7 @@
 - Mobile preview mode
 - Copy from rich text and paste as markdown text
 - Image size editing
+- Search within the preview using VS Code’s find widget
 
 ### Performance Features
 
@@ -32,7 +33,11 @@ Cherry Markdown has a built-in security Hook, filtering through whitelist and Do
 
 ### Style Themes
 
-Cherry Markdown has a variety of style themes to choose from.
+Cherry Markdown has a variety of style themes to choose from. Set `cherryMarkdown.ThemeMode` to `vscode` to follow the VS Code color theme, and customize `cherryMarkdown.LightTheme` and `cherryMarkdown.DarkTheme`. Choosing a Cherry theme manually switches back to manual mode.
+
+### Remote image uploads
+
+Set `cherryMarkdown.ImageUploadMode` to `remote` and configure `cherryMarkdown.CustomUploader` with `enable`, `url` and optional `headers`. It sends binary file data by default. For PicGo 2.4.0+ or another multipart endpoint, set `format` to `multipart` and `fieldName` to the file field (defaults to `files`).
 
 ### Features Demo
 

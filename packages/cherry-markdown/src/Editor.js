@@ -34,8 +34,8 @@ import 'codemirror/addon/search/matchesonscrollbar';
 // import 'codemirror/addon/selection/active-line';
 // import 'codemirror/addon/edit/matchbrackets';
 import htmlParser from '@/utils/htmlparser';
-import pasteHelper from '@/utils/pasteHelper';
-import { addEvent } from './utils/event';
+import createPasteHelper from '@/utils/pasteHelper';
+import { addEvent, removeEvent } from './utils/event';
 import Logger from '@/Logger';
 import { handleFileUploadCallback } from '@/utils/file';
 import { createElement } from './utils/dom';
@@ -49,8 +49,14 @@ import { getCodeBlockRule } from '@/utils/regexp';
  * @typedef {import('codemirror')} CodeMirror
  */
 
+// List markers and horizontal rules are not English words.
+const countEnglishWords = (text) => (text.match(/[a-zA-Z][a-zA-Z-]*/g) || []).length;
+
 /** @type {import('~types/editor')} */
 export default class Editor {
+  pasteHelper = createPasteHelper();
+
+  isDestroyed = false;
   /** @type {typeof import('codemirror')} CodeMirror 模块，供其他模块复用 */
   static codemirrorModule = codemirror;
 
@@ -334,6 +340,7 @@ export default class Editor {
   onPasteCallback({ html, htmlText, mdText }) {
     // @ts-ignore
     const { randomId, _this } = this;
+    if (_this.isDestroyed) return;
     const allMarks = _this.editor.getAllMarks();
     for (let i = 0; i < allMarks.length; i++) {
       const mark = allMarks[i];
@@ -414,6 +421,7 @@ export default class Editor {
         // 读取该图片
         const file = item.getAsFile();
         this.$cherry.options.callback.fileUpload(file, (url, params = {}) => {
+          if (this.isDestroyed) return;
           this.fileUploadCount += 1;
           if (typeof url !== 'string') {
             return;
@@ -449,7 +457,7 @@ export default class Editor {
       const range = this.editor.listSelections();
       if (this.editor.getSelections().length <= 1 && range[0] && range[0].anchor) {
         this.editor.replaceSelection(mdText, 'around');
-        pasteHelper.showSwitchBtnAfterPasteHtml(this.$cherry.locale, this.editor, htmlText, mdText);
+        this.pasteHelper.showSwitchBtnAfterPasteHtml(this.$cherry.locale, this.editor, htmlText, mdText);
       } else {
         this.editor.replaceSelection(mdText, 'around');
       }
@@ -583,7 +591,7 @@ export default class Editor {
     if (this.options.autoScrollByCursor) {
       editor.on('mousedown', (codemirror, evt) => {
         setTimeout(() => {
-          this.onMouseDown(codemirror, evt);
+          if (!this.isDestroyed) this.onMouseDown(codemirror, evt);
         });
       });
     }
@@ -593,6 +601,7 @@ export default class Editor {
       if (files && files.length > 0) {
         // 增加延时，让drop的位置变成codemirror的光标位置
         setTimeout(() => {
+          if (this.isDestroyed) return;
           for (let i = 0; i < files.length; i++) {
             const file = files[i];
             const fileType = file.type || '';
@@ -601,7 +610,7 @@ export default class Editor {
               continue;
             }
             this.$cherry.options.callback.fileUpload(file, (url, params = {}) => {
-              if (typeof url !== 'string') {
+              if (this.isDestroyed || typeof url !== 'string') {
                 return;
               }
               // 拖拽上传文件时，强制改成没有文字选择区的状态
@@ -636,18 +645,13 @@ export default class Editor {
         toCh === this.editor.getLine(toLine).length;
     });
 
-    addEvent(
-      this.getEditorDom(),
-      'wheel',
-      () => {
-        // 鼠标滚轮滚动时，强制监听滚动事件
-        this.disableScrollListener = false;
-        // 打断滚动动画
-        cancelAnimationFrame(this.animation.timer);
-        this.animation.timer = 0;
-      },
-      false,
-    );
+    this.wheelHandler = () => {
+      // 鼠标滚轮滚动时，强制监听滚动事件
+      this.disableScrollListener = false;
+      cancelAnimationFrame(this.animation.timer);
+      this.animation.timer = 0;
+    };
+    addEvent(this.getEditorDom(), 'wheel', this.wheelHandler, false);
 
     /**
      * @property
@@ -663,13 +667,24 @@ export default class Editor {
 
     this.domWidth = this.getEditorDom().offsetWidth;
     // 监听编辑器宽度变化
-    const resizeObserver = new ResizeObserver((entries) => {
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.isDestroyed) return;
       if (this.getEditorDom().offsetWidth !== this.domWidth && this.$cherry.status.editor === 'show') {
         this.domWidth = this.getEditorDom().offsetWidth;
         this.editor.refresh();
       }
     });
-    resizeObserver.observe(this.getEditorDom());
+    this.resizeObserver.observe(this.getEditorDom());
+  }
+
+  destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    this.resizeObserver?.disconnect();
+    if (this.animation.timer) cancelAnimationFrame(this.animation.timer);
+    if (this.wheelHandler) removeEvent(this.getEditorDom(), 'wheel', this.wheelHandler, false);
+    const instance = /** @type {import('codemirror').EditorFromTextArea} */ (this.editor);
+    instance?.toTextArea();
   }
 
   /**
@@ -853,11 +868,11 @@ export default class Editor {
         // 统计中文和标点符号
         const chineseWords = (markdown.match(pattern) || []).length;
         // 统计英文单词
-        const englishWords = (markdown.match(/[a-zA-Z-]+/g) || []).length;
+        const englishWords = countEnglishWords(markdown);
         // 统计单词数量
         const words = chineseWords + englishWords;
         // 统计行数
-        const lines = markdown.split(/\n[\s\t\n]*/).length;
+        const lines = markdown.split(/\n/).length;
         return { characters, words, lines };
       }
       case 2: {
@@ -875,7 +890,7 @@ export default class Editor {
         // 统计中文数量（不包含中文符号）
         const chineseWords = (markdown.match(/[\u4e00-\u9fa5]/g) || []).length;
         // 统计英文单词数量
-        const englishWords = (markdown.match(/[a-zA-Z-]+/g) || []).length;
+        const englishWords = countEnglishWords(markdown);
         // 统计数字数量
         const numbers = (markdown.match(/\d+/g) || []).length;
         // 统计符号数量（包括中英文符号）

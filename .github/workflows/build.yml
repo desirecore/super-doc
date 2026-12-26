@@ -8,17 +8,23 @@ on:
     branches: [main, dev]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [18.x, 20.x, lts/*]
+        node-version: [20.x, 22.x, lts/*]
         # See supported Node.js release schedule at https://nodejs.org/en/about/releases/
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Use Node.js ${{ matrix.node-version }}
         uses: actions/setup-node@v4
         with:
@@ -34,3 +40,7 @@ jobs:
 
       - name: Build
         run: yarn build
+
+      - name: Verify published custom syntax declarations
+        if: matrix.node-version == '20.x'
+        run: ./node_modules/.bin/tsc --noEmit --module NodeNext --moduleResolution NodeNext --target ES2020 --skipLibCheck packages/cherry-markdown/test/types/custom-syntax-consumer.mts

@@ -21,11 +21,16 @@ import { getBlockTopAndHeightWithMargin } from './utils/dom';
 import Logger from './Logger';
 // import locale from './utils/locale';
 import { addEvent, removeEvent } from './utils/event';
-import { exportPDF, exportScreenShot, exportMarkdownFile, exportHTMLFile, exportWordFile, exportDocxFile } from './utils/export';
+import {
+  exportPDF,
+  exportScreenShot,
+  exportMarkdownFile,
+  exportHTMLFile,
+  exportWordFile,
+  exportDocxFile,
+} from './utils/export';
 import PreviewerBubble from './toolbars/PreviewerBubble';
 import LazyLoadImg from '@/utils/lazyLoadImg';
-
-let onScroll = () => {}; // store in memory for remove event
 
 /**
  * 作用：
@@ -47,6 +52,9 @@ export default class Previewer {
    * @type {number} 释放同步滚动锁定的定时器ID
    */
   syncScrollLockTimer = 0;
+
+  /** @private @type {Set<number>} */
+  layoutTimers = new Set();
 
   /**
    * @property
@@ -176,14 +184,15 @@ export default class Previewer {
    */
   onSizeChange() {
     // 创建一个新的 ResizeObserver 实例
-    const resizeObserver = new ResizeObserver(() => {
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.isDestroyed) return;
       this.syncVirtualLayoutFromReal();
       this.subMenusPositionChange();
       // 发布编辑器大小变化事件
       this.$cherry.$event.emit('editor.size.change');
     });
     // 开始监听元素
-    resizeObserver.observe(this.$cherry.wrapperDom);
+    this.resizeObserver.observe(this.$cherry.wrapperDom);
   }
 
   subMenusPositionChange() {
@@ -203,7 +212,7 @@ export default class Previewer {
    */
   getDomContainer() {
     return this.isMobilePreview
-      ? this.options.previewerDom.querySelector('.cherry-mobile-previewer-content')
+      ? this.options.previewerDom.querySelector(':scope > .cherry-mobile-previewer-content')
       : this.options.previewerDom;
   }
 
@@ -282,7 +291,17 @@ export default class Previewer {
     }
     this.options.previewerDom.style.width = $previewerPercentage;
 
-    setTimeout(() => this.syncVirtualLayoutFromReal(), 0);
+    this.scheduleLayoutTask(() => this.syncVirtualLayoutFromReal());
+  }
+
+  /** @private */
+  scheduleLayoutTask(task) {
+    if (this.isDestroyed) return;
+    const timer = window.setTimeout(() => {
+      this.layoutTimers.delete(timer);
+      task();
+    }, 0);
+    this.layoutTimers.add(timer);
   }
 
   syncVirtualLayoutFromReal() {
@@ -449,13 +468,23 @@ export default class Previewer {
     };
 
     addEvent(this.options.virtualDragLineDom, 'mousedown', dragLineMouseDown, false);
-    addEvent(window, 'resize', this.syncVirtualLayoutFromReal.bind(this), false);
+    const onResize = this.syncVirtualLayoutFromReal.bind(this);
+    addEvent(window, 'resize', onResize, false);
+    this.removeDragListeners = () => {
+      removeEvent(this.options.virtualDragLineDom, 'mousedown', dragLineMouseDown, false);
+      removeEvent(window, 'resize', onResize, false);
+      removeEvent(document, 'mousemove', dragLineMouseMove, false);
+      removeEvent(document, 'mouseup', dragLineMouseUp, false);
+    };
     this.setRealLayout();
   }
 
   bindScroll() {
+    this.removeScroll();
+    if (this.isDestroyed) return;
     const domContainer = this.getDomContainer();
-    onScroll = () => {
+    this.scrollDom = domContainer;
+    this.onScroll = () => {
       if (this.applyingDomChanges) {
         // Logger.log(new Date(), 'sync scroll locked');
         return;
@@ -509,24 +538,21 @@ export default class Previewer {
       // }
       // return this.editor.scrollToLineNum(lines - lineNum, 0, 0);
     };
-    addEvent(domContainer, 'scroll', onScroll, false);
-    addEvent(
-      domContainer,
-      'wheel',
-      () => {
-        // 鼠标滚轮滚动时，强制监听滚动事件
-        this.disableScrollListener = false;
-        // 打断滚动动画
-        cancelAnimationFrame(this.animation.timer);
-        this.animation.timer = 0;
-      },
-      false,
-    );
+    addEvent(domContainer, 'scroll', this.onScroll, false);
+    this.wheelHandler = () => {
+      this.disableScrollListener = false;
+      cancelAnimationFrame(this.animation.timer);
+      this.animation.timer = 0;
+    };
+    addEvent(domContainer, 'wheel', this.wheelHandler, false);
   }
 
   removeScroll() {
-    const domContainer = this.getDomContainer();
-    removeEvent(domContainer, 'scroll', onScroll, false);
+    if (this.scrollDom) {
+      removeEvent(this.scrollDom, 'scroll', this.onScroll, false);
+      removeEvent(this.scrollDom, 'wheel', this.wheelHandler, false);
+      this.scrollDom = null;
+    }
   }
 
   $html2H(dom) {
@@ -843,7 +869,7 @@ export default class Previewer {
       };
     }
     this.setRealLayout(fullEditorLayout.editorPercentage, fullEditorLayout.previewerPercentage);
-    setTimeout(() => this.editor?.editor?.refresh(), 0);
+    this.scheduleLayoutTask(() => this.editor?.editor?.refresh());
   }
 
   previewOnly() {
@@ -904,7 +930,7 @@ export default class Previewer {
     this.$cherry.$event.emit('previewerOpen');
     this.$cherry.$event.emit('editorOpen');
 
-    setTimeout(() => this.editor?.editor?.refresh(), 0);
+    this.scheduleLayoutTask(() => this.editor?.editor?.refresh());
   }
 
   doHtmlCache(html) {
@@ -1047,6 +1073,7 @@ export default class Previewer {
    * @return {boolean} 是否有对应id的元素并执行滚动
    */
   scrollToId(id, behavior = 'smooth') {
+    if (this.isDestroyed) return false;
     const previewDom = this.getDomContainer();
     const scrollDom = this.getDomCanScroll(previewDom);
     // 设置未加载图片的默认尺寸
@@ -1067,6 +1094,12 @@ export default class Previewer {
     if (target === false) {
       return false;
     }
+    this.cancelAnchorScroll?.();
+
+    let cancelled = false;
+    let imageWaitTimer;
+    let animationFrame;
+    const imageListeners = new Set();
 
     let scrollTop = 0;
 
@@ -1078,11 +1111,13 @@ export default class Previewer {
 
     // 创建一个函数来清理图片样式并重新滚动
     const cleanupAndScroll = () => {
+      if (cancelled || this.isDestroyed) return;
       // modifiedImages.forEach((img) => {
       //   img.style.minHeight = '';
       //   img.style.aspectRatio = '';
       // });
       modifiedImages.clear();
+      this.cancelAnchorScroll = null;
 
       // 重新计算位置并滚动
       let newScrollTop = 0;
@@ -1104,14 +1139,16 @@ export default class Previewer {
 
     // 监听滚动结束事件
     const handleScrollEnd = () => {
-      if (isDealScroll) {
+      if (isDealScroll || cancelled || this.isDestroyed) {
         return;
       }
       isDealScroll = true;
+      clearTimeout(fallbackTimer);
       // 移除滚动事件监听器
       scrollDom.removeEventListener('scrollend', handleScrollEnd);
       // 等待一小段时间确保图片开始加载
-      setTimeout(() => {
+      imageWaitTimer = setTimeout(() => {
+        if (cancelled || this.isDestroyed) return;
         // 获取所有修改过的图片的加载状态
         const imageLoadPromises = Array.from(modifiedImages).map((img) => {
           if (img.complete) return Promise.resolve();
@@ -1119,8 +1156,10 @@ export default class Previewer {
             const onLoad = () => {
               img.removeEventListener('load', onLoad);
               img.removeEventListener('error', onLoad);
+              imageListeners.delete(onLoad);
               resolve();
             };
+            imageListeners.add(onLoad);
             img.addEventListener('load', onLoad);
             img.addEventListener('error', onLoad);
           });
@@ -1129,16 +1168,26 @@ export default class Previewer {
         // 等待所有图片加载完成后再清理样式
         Promise.all(imageLoadPromises).then(() => {
           // 使用 requestAnimationFrame 确保在下一帧渲染时处理
-          requestAnimationFrame(cleanupAndScroll);
+          if (!cancelled && !this.isDestroyed) animationFrame = requestAnimationFrame(cleanupAndScroll);
         });
       }, 100);
+    };
+
+    this.cancelAnchorScroll = () => {
+      cancelled = true;
+      scrollDom.removeEventListener('scrollend', handleScrollEnd);
+      clearTimeout(fallbackTimer);
+      clearTimeout(imageWaitTimer);
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+      imageListeners.forEach((onLoad) => onLoad());
+      modifiedImages.clear();
     };
 
     // 添加滚动结束事件监听器
     scrollDom.addEventListener('scrollend', handleScrollEnd);
 
     // 如果浏览器不支持 scrollend 事件，使用 setTimeout 作为后备方案
-    setTimeout(() => {
+    const fallbackTimer = setTimeout(() => {
       scrollDom.removeEventListener('scrollend', handleScrollEnd);
       handleScrollEnd();
     }, 1000);
@@ -1189,7 +1238,11 @@ export default class Previewer {
    * 获取有滚动条的dom
    */
   getDomCanScroll(currentDom = this.getDomContainer()) {
-    if (currentDom.scrollHeight > currentDom.clientHeight || currentDom.clientHeight < window.innerHeight) {
+    // 内容溢出且自身有滚动机制（overflow 非 visible）才算真正的滚动容器；
+    // overflow:visible 时滚动被委托给祖先，需继续向上找（issue #1568：
+    // 全页布局中溢出的中间层没有滚动条，滚动条实际在 window 上，
+    // 之前会把监听绑到不滚动的元素导致悬浮目录失效）。
+    if (currentDom.scrollHeight > currentDom.clientHeight && this.$isScrollable(currentDom)) {
       return currentDom;
     }
     if (currentDom.parentElement) {
@@ -1202,6 +1255,20 @@ export default class Previewer {
       }
       return this.getDomCanScroll(currentDom.parentElement);
     }
+    return currentDom;
+  }
+
+  /**
+   * 元素是否自身具备滚动机制（可产生滚动条）
+   * @param {Element} dom 目标元素
+   * @return {boolean} overflow-y 为 auto/scroll/overlay 时视为可滚动
+   */
+  $isScrollable(dom) {
+    if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') {
+      return true;
+    }
+    const { overflowY } = window.getComputedStyle(dom);
+    return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
   }
 
   scrollToHeadByIndex(index) {
@@ -1250,14 +1317,40 @@ export default class Previewer {
   }
 
   changePreviewToMobile(isMobile = true) {
-    // TODO：是否可以只通过修改外层class的方式来实现移动端预览效果的展示，而不是增加删除dom结构的方式
-    const previewerDom = this.getDomContainer();
-    if (isMobile) {
-      previewerDom.innerHTML = `<div class='cherry-mobile-previewer-content'>${previewerDom.innerHTML}</div>`;
-    } else {
-      // @ts-ignore
-      previewerDom.parentNode.innerHTML = previewerDom.innerHTML;
+    const previewerDom = this.getDom();
+    const mobileContainer = previewerDom.querySelector(':scope > .cherry-mobile-previewer-content');
+    if (isMobile && !mobileContainer) {
+      const wrapper = previewerDom.ownerDocument.createElement('div');
+      wrapper.className = 'cherry-mobile-previewer-content';
+      while (previewerDom.firstChild) {
+        wrapper.appendChild(previewerDom.firstChild);
+      }
+      previewerDom.appendChild(wrapper);
+    } else if (!isMobile && mobileContainer) {
+      while (mobileContainer.firstChild) {
+        previewerDom.insertBefore(mobileContainer.firstChild, mobileContainer);
+      }
+      mobileContainer.remove();
     }
     this.isMobilePreview = isMobile;
+    if (this.scrollDom && this.scrollDom !== this.getDomContainer()) {
+      this.removeScroll();
+      this.bindScroll();
+    }
+  }
+
+  destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    this.cancelAnchorScroll?.();
+    this.layoutTimers.forEach((timer) => window.clearTimeout(timer));
+    this.layoutTimers.clear();
+    this.removeScroll();
+    this.removeDragListeners?.();
+    this.resizeObserver?.disconnect();
+    this.previewerBubble?.destroy();
+    this.lazyLoadImg?.destroy();
+    clearTimeout(this.syncScrollLockTimer);
+    if (this.animation.timer) cancelAnimationFrame(this.animation.timer);
   }
 }

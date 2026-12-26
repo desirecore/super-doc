@@ -13,16 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import HookCenter from './core/HookCenter';
+import HookCenter, { isProtoOfParagraphBase } from './core/HookCenter';
 import hooksConfig from './core/HooksConfig';
 import NestedError, { $expectTarget, $expectInherit, $expectInstance } from './utils/error';
 import CryptoJS from 'crypto-js';
 import SyntaxBase from './core/SyntaxBase';
 import ParagraphBase from './core/ParagraphBase';
 import { PUNCTUATION, longTextReg, imgBase64Reg, imgDrawioXmlReg, base64Reg, pasteWrapperReg } from './utils/regexp';
-import { escapeHTMLSpecialChar } from './utils/sanitize';
+import { escapeHTMLAttribute, escapeHTMLSpecialChar } from './utils/sanitize';
 import Logger from './Logger';
-import { configureMathJax } from './utils/mathjax';
+import { configureMathJax, renderMathFallback } from './utils/mathjax';
 import AsyncRenderHandler from './utils/async-render-handler';
 import UrlCache from './UrlCache';
 import htmlParser from './utils/htmlparser';
@@ -48,6 +48,7 @@ export default class Engine {
     });
     this.initMath(markdownParams);
     this.$configInit(markdownParams);
+    ParagraphBase.resetCacheCounter();
     this.hookCenter = new HookCenter(hooksConfig, markdownParams, cherry);
     this.hooks = this.hookCenter.getHookList();
     this.asyncRenderHandler = new AsyncRenderHandler(cherry);
@@ -57,6 +58,8 @@ export default class Engine {
     this.hashStrMap = new LRUCache(2000); // 缓存最多2000个哈希值
     this.cachedBigData = {};
     this.urlProcessorMap = {};
+    this.urlCacheDirty = false;
+    this.destroyed = false;
 
     this.markdownParams = markdownParams;
     this.currentStrMd5 = [];
@@ -71,21 +74,38 @@ export default class Engine {
    * 该方法会清空所有缓存，所以降低了该方法的执行频率，1s内最多执行一次
    */
   reMakeHtml() {
+    if (this.destroyed) {
+      return;
+    }
+    this.urlCacheDirty = true;
     if (this.timer) {
       clearTimeout(this.timer);
-      this.timer = null;
     }
     this.timer = setTimeout(() => {
-      this.$cherry.lastMarkdownText = '';
-      this.hashCache.clear();
-      const markdownText = this.$cherry.editor?.editor?.getValue() || '';
+      this.timer = null;
+      this.$clearUrlRenderCache();
+      if (!this.$cherry.previewer) {
+        return;
+      }
+      const markdownText = this.$cherry.getMarkdown?.() ?? this.$cherry.editor?.editor?.getValue() ?? '';
       const html = this.makeHtml(markdownText);
-      this.$cherry.previewer?.refresh(html);
-      this.$cherry.$event.emit('afterChange', {
-        markdownText,
-        html,
-      });
+      this.$cherry.previewer.refresh(html);
+      this.$cherry.$event?.emit('afterChange', { markdownText, html });
     }, 1000);
+  }
+
+  $clearUrlRenderCache() {
+    this.hashCache.clear();
+    this.hooks.paragraph.forEach((hook) => {
+      if (isProtoOfParagraphBase(hook.constructor)) {
+        const paragraph = /** @type {ParagraphBase} */ (hook);
+        paragraph.resetCache();
+        // ParagraphBase also stores complete rendered subtrees (e.g. nested blockquotes).
+        paragraph.cacheData = {};
+        paragraph.cacheDataMap = [];
+      }
+    });
+    this.urlCacheDirty = false;
   }
 
   urlProcessor(url, srcType) {
@@ -136,22 +156,34 @@ export default class Engine {
     }
     if (syntax.mathBlock.engine === 'katex' || syntax.inlineMath.engine === 'katex') {
       // @ts-ignore
-      if (window.katex) {
+      if (externals.katex || window.katex) {
         return;
       }
       syntax.mathBlock.css && loadCSS(syntax.mathBlock.css, 'katex-css');
       if (syntax.mathBlock.src) {
         loadScript(syntax.mathBlock.src, 'katex-js').then(() => {
+          if (this.destroyed) {
+            return;
+          }
+          /**
+           * @param {string} content
+           * @param {boolean} displayMode
+           */
+          const renderFormula = (content, displayMode) => {
+            const formula = decodeURIComponent(content);
+            try {
+              return window.katex.renderToString(formula, { throwOnError: false, displayMode, strict: false });
+            } catch (error) {
+              return this.dealAfterMakeHtml(renderMathFallback(formula, displayMode));
+            }
+          };
           // 先更新预览区域
           this.$cherry.previewer
-            .getDom()
+            ?.getDom()
             .querySelectorAll('.cherry-katex-need-render')
             .forEach((el) => {
               const displayMode = el.classList.contains('Cherry-Math');
-              el.innerHTML = window.katex.renderToString(decodeURIComponent(el.getAttribute('data-content')), {
-                throwOnError: false,
-                displayMode,
-              });
+              el.innerHTML = renderFormula(el.getAttribute('data-content'), displayMode);
               el.classList.remove('cherry-katex-need-render');
             });
           // 再更新asyncRenderHandler里的md（实际为html）内容
@@ -162,10 +194,7 @@ export default class Engine {
               const displayMode = domName === 'div';
               const key = domName === 'div' ? `math-block-${sign}` : `math-inline-${sign}`;
               // @ts-ignore
-              const html = window.katex.renderToString(decodeURIComponent(content), {
-                throwOnError: false,
-                displayMode,
-              });
+              const html = renderFormula(content, displayMode);
               needDoneKeys.push(key);
               return `<${domName} data-sign="${sign}" class="${className}" ${attrs}>${html}</${domName}>`;
             },
@@ -174,7 +203,7 @@ export default class Engine {
             this.asyncRenderHandler.done(key);
           });
           // 最后再更新预览区缓存的内容（当预览区隐藏的时候需要更新）
-          if (this.$cherry.previewer.isPreviewerHidden()) {
+          if (this.$cherry.previewer?.isPreviewerHidden()) {
             this.$cherry.previewer.options.previewerCache.html = this.asyncRenderHandler.md;
           }
         });
@@ -223,6 +252,9 @@ export default class Engine {
   }
 
   destroy() {
+    this.destroyed = true;
+    clearTimeout(this.timer);
+    clearTimeout(this.clearCursorTimer);
     this.asyncRenderHandler.clear();
     this.destroyCallbacks.forEach((callback) => {
       try {
@@ -235,8 +267,7 @@ export default class Engine {
   }
 
   $beforeMakeHtml(str) {
-    let $str = this.$encodeReservedKeywords(str);
-    $str = $str.replace(/\r\n/g, '\n'); // DOS to Unix
+    let $str = str.replace(/\r\n/g, '\n'); // DOS to Unix
     $str = $str.replace(/\r/g, '\n'); // Mac to Unix
     // 避免正则性能问题，如/.+\n/.test(' '.repeat(99999)), 回溯次数过多
     // 参考文章：http://www.alloyteam.com/2019/07/13574/
@@ -279,7 +310,6 @@ export default class Engine {
     // str = this._fireHookAction(str, 'sentence', 'afterMakeHtml');
     $str = this.dealAfterMakeHtml($str);
     $str = UrlCache.restoreAll($str);
-    $str = this.$decodeReservedKeywords($str);
     return $str;
   }
 
@@ -382,21 +412,21 @@ export default class Engine {
     return this.$fireHookAction(md, 'paragraph', 'makeHtml', this.$dealSentenceByCache.bind(this));
   }
 
-  // 缓存大文本数据，用以提升渲染性能
+  // 缓存大文本数据，用以提升渲染性能。还原发生在 HTML 净化后，缓存值必须提前转义。
   $cacheBigData(md) {
     let $md = md.replace(base64Reg, (dataUri) => {
-      const cacheKey = `data:cherry/cache;sha256,${this.hash(dataUri)}`;
-      this.cachedBigData[cacheKey] = dataUri;
+      const cacheKey = `data:cherry/cache;sha256,~${this.hash(dataUri)}~`;
+      this.cachedBigData[cacheKey] = escapeHTMLAttribute(dataUri);
       return cacheKey;
     });
     $md = $md.replace(imgBase64Reg, (whole, m1, m2) => {
-      const cacheKey = `bigDataBegin${this.hash(m2)}bigDataEnd`;
-      this.cachedBigData[cacheKey] = m2;
+      const cacheKey = `~bigDataBegin${this.hash(m2)}bigDataEnd~`;
+      this.cachedBigData[cacheKey] = escapeHTMLAttribute(m2);
       return `${m1}${cacheKey})`;
     });
     $md = $md.replace(imgDrawioXmlReg, (whole, m1, m2) => {
-      const cacheKey = `bigDataBegin${this.hash(m2)}bigDataEnd`;
-      this.cachedBigData[cacheKey] = m2;
+      const cacheKey = `~bigDataBegin${this.hash(m2)}bigDataEnd~`;
+      this.cachedBigData[cacheKey] = escapeHTMLSpecialChar(m2);
       return `${m1}${cacheKey}}`;
     });
 
@@ -404,8 +434,8 @@ export default class Engine {
     for (let i = 0; i < tmpArr.length; i++) {
       if (tmpArr[i].length > 6000) {
         tmpArr[i] = tmpArr[i].replace(longTextReg, (whole) => {
-          const cacheKey = `bigDataBegin${this.hash(whole)}bigDataEnd`;
-          this.cachedBigData[cacheKey] = whole;
+          const cacheKey = `~bigDataBegin${this.hash(whole)}bigDataEnd~`;
+          this.cachedBigData[cacheKey] = escapeHTMLSpecialChar(whole);
           return cacheKey;
         });
       }
@@ -420,10 +450,10 @@ export default class Engine {
    */
   $deCacheBigData(md) {
     return md
-      .replace(/data:cherry\/cache;sha256,[0-9a-f]+/g, (cacheUri) => {
+      .replace(/data:cherry\/cache;sha256,~[0-9a-f]+~/g, (cacheUri) => {
         return this.cachedBigData[cacheUri] ?? cacheUri;
       })
-      .replace(/bigDataBegin[^\n]+?bigDataEnd/g, (whole) => {
+      .replace(/~bigDataBegin[0-9a-f]+bigDataEnd~/g, (whole) => {
         return this.cachedBigData[whole] ?? whole;
       });
   }
@@ -449,6 +479,10 @@ export default class Engine {
       }
       // 针对无序列表做特殊处理
       if (/\n\s*[-*]$/.test(md)) {
+        // 新列表项刚输入 - 时，不要把光标写入上一行已经闭合的代码块围栏。
+        if (/(?:^|\n)[ \t]*`{3,}[ \t]*\n[ \t]*-$/.test(md)) {
+          return md.replace(/-$/, 'CHERRYFLOWSESSIONCURSOR-');
+        }
         return md.replace(/(\n\s*[-*])$/, 'CHERRYFLOWSESSIONCURSOR$1');
       }
       // 针对表格做特殊处理
@@ -492,14 +526,21 @@ export default class Engine {
    * @returns {string|object} 获取html
    */
   makeHtml(md, returnType = 'string') {
+    if (this.urlCacheDirty) {
+      this.$clearUrlRenderCache();
+    }
     this.$prepareMakeHtml(md);
+    // 裸 ~ 只可由引擎生成的占位符使用，避免用户原文命中缓存。每次渲染只保留当前文档数据。
+    this.cachedBigData = {};
     let $md = this.$setFlowSessionCursorCache(md);
+    $md = this.$encodeReservedKeywords($md);
     $md = this.$cacheBigData($md);
     $md = this.$beforeMakeHtml($md);
     $md = this.$dealParagraph($md);
     $md = this.$afterMakeHtml($md);
     this.$fireHookAction($md, 'paragraph', '$cleanCache');
     $md = this.$deCacheBigData($md);
+    $md = this.$decodeReservedKeywords($md);
     $md = this.$clearFlowSessionCursorCache($md);
     this.$completeMakeHtml($md);
     if (returnType === 'object') {

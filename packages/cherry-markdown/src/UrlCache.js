@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import CryptoJS from 'crypto-js';
+import { escapeHTMLAttribute } from '@/utils/sanitize';
 
 let urlCache = {};
 const cherryInnerLinkRegex = /^cherry-inner:\/\/([0-9a-f]+)$/i;
@@ -21,7 +22,9 @@ const cherryInnerLinkRegex = /^cherry-inner:\/\/([0-9a-f]+)$/i;
 export function urlProcessorProxy(urlProcessor) {
   return function (url, srcType, callback) {
     if (UrlCache.isInnerLink(url)) {
-      const newUrl = urlProcessor(UrlCache.get(url), srcType, callback);
+      const originalUrl = UrlCache.get(url);
+      if (typeof originalUrl !== 'string') return url;
+      const newUrl = urlProcessor(originalUrl, srcType, callback);
       return UrlCache.replace(url, newUrl);
     }
     return urlProcessor(url, srcType, callback);
@@ -55,11 +58,17 @@ export default class UrlCache {
    * @returns
    */
   static get(innerUrl) {
-    const [, urlSign] = innerUrl.match(cherryInnerLinkRegex) ?? [];
-    if (!urlSign) {
-      return;
+    let url = innerUrl;
+    const visited = new Set();
+    while (UrlCache.isInnerLink(url)) {
+      const [, urlSign] = url.match(cherryInnerLinkRegex);
+      if (visited.has(urlSign)) return;
+      visited.add(urlSign);
+      url = urlCache[urlSign];
+      if (typeof url !== 'string') return;
     }
-    return urlCache[urlSign];
+    // Validation and restoration must see the terminal URL in the same pass.
+    return visited.size ? url : undefined;
   }
 
   /**
@@ -84,7 +93,9 @@ export default class UrlCache {
     const cherryInnerLinkRegex = /cherry-inner:\/\/([0-9a-f]+)/gi;
     const $html = html.replace(cherryInnerLinkRegex, (match) => {
       const originalUrl = UrlCache.get(match);
-      return typeof originalUrl === 'string' ? originalUrl : match;
+      // restoreAll 可能发生在 DOMPurify 之后；阻止恢复值形成标签或闭合属性，
+      // 不转义 & 以免改变 URL 中的查询参数和字符实体语义
+      return typeof originalUrl === 'string' ? escapeHTMLAttribute(originalUrl) : match;
     });
     return $html;
   }

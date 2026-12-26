@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import { createElement } from '../utils/dom';
+import { sanitizer } from '../Sanitizer';
 /**
  * 悬浮目录
  */
@@ -32,17 +33,15 @@ export default class Toc {
 
   init() {
     this.drawDom();
-    this.timer = setTimeout(() => {
-      this.updateTocList();
-      this.$switchModel(this.model);
-    }, 300);
-    this.editor.on('change', (codemirror, evt) => {
+    this.onChange = () => {
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.updateTocList();
         this.$switchModel(this.model);
       }, 300);
-    });
+    };
+    this.onChange();
+    this.editor.on('change', this.onChange);
     this.$switchModel(this.getModelFromLocalStorage());
   }
 
@@ -130,38 +129,40 @@ export default class Toc {
       this.$switchModel('full');
       this.setModelToLocalStorage('full');
     });
-    if (window) {
-      window.addEventListener('resize', () => {
-        this.$switchModel(this.model);
-      });
-    }
-    this.editor.on('scroll', (codemirror, evt) => {
-      this.updateTocList(true);
-    });
+    this.onResize = () => this.$switchModel(this.model);
+    window.addEventListener('resize', this.onResize);
+    this.onScroll = () => this.updateTocList(true);
+    this.editor.on('scroll', this.onScroll);
     const scrollDom = this.$cherry.previewer.getDomCanScroll();
-    if (scrollDom.nodeName === 'HTML') {
-      window.addEventListener('scroll', () => {
-        this.updateTocList(true);
-      });
-    } else {
-      scrollDom.addEventListener('scroll', () => {
-        this.updateTocList(true);
-      });
+    this.scrollTarget = scrollDom.nodeName === 'HTML' ? window : scrollDom;
+    this.scrollTarget.addEventListener('scroll', this.onScroll);
+    // A non-overflowing preview may become scrollable after editing.
+    const previewerDom = this.$cherry.previewer.getDom();
+    if (!previewerDom.contains(scrollDom)) {
+      this.innerScrollTarget = previewerDom;
+      previewerDom.addEventListener('scroll', this.onScroll, true);
     }
-    // WYSIWYG 模式下，监听内容变化以更新 TOC 列表
-    this.$cherry.$event.on('afterChange', () => {
-      if (this.$cherry.status.wysiwyg !== 'show') return;
-      clearTimeout(this.timer);
-      this.timer = setTimeout(() => {
-        this.updateTocList();
-        this.$switchModel(this.model);
-      }, 300);
-    });
-    // WYSIWYG 模式下，监听滚动以更新标题高亮
-    this.$cherry.$event.on('wysiwygScroll', () => {
-      if (this.$cherry.status.wysiwyg !== 'show') return;
-      this.updateTocList(true);
-    });
+    // WYSIWYG 模式下，监听内容变化及滚动以更新 TOC。
+    this.onWysiwygChange = () => {
+      if (this.$cherry.status.wysiwyg === 'show') this.onChange();
+    };
+    this.onWysiwygScroll = () => {
+      if (this.$cherry.status.wysiwyg === 'show') this.onScroll();
+    };
+    this.$cherry.$event.on('afterChange', this.onWysiwygChange);
+    this.$cherry.$event.on('wysiwygScroll', this.onWysiwygScroll);
+  }
+
+  destroy() {
+    clearTimeout(this.timer);
+    this.editor.off('change', this.onChange);
+    this.editor.off('scroll', this.onScroll);
+    this.$cherry.$event.off('afterChange', this.onWysiwygChange);
+    this.$cherry.$event.off('wysiwygScroll', this.onWysiwygScroll);
+    window.removeEventListener('resize', this.onResize);
+    this.scrollTarget.removeEventListener('scroll', this.onScroll);
+    this.innerScrollTarget?.removeEventListener('scroll', this.onScroll, true);
+    this.tocDom.remove();
   }
 
   /**
@@ -257,8 +258,8 @@ export default class Toc {
       const tocList = this.$cherry.getToc();
       let tocStr = '';
       tocList.map((item) => {
-        const { level, text, isInBlockquote } = item;
-        tocStr += `${level}${text}${isInBlockquote}`;
+        const { id, level, text, isInBlockquote } = item;
+        tocStr += JSON.stringify([id, level, text, isInBlockquote]);
         return item;
       });
       tocStr = this.$cherry.engine.hash(tocStr);
@@ -267,27 +268,25 @@ export default class Toc {
         let index = 0;
         tocList.map((item) => {
           const { id, level, text, isInBlockquote } = item;
-          const $text = text.replace(/<sup class="cherry-footnote-number">.*?<\/sup>/g, '').replace(/<a .+?<\/a>/g, '');
-          const title = $text.replace(/<[^>]+?>/g, '');
-          const isInBlockquoteIcon = isInBlockquote
-            ? '<i class="cherry-toc-in-blockquote ch-icon ch-icon-blockquote"></i>'
-            : '';
-          const tmpA = `<a class="cherry-toc-one-a cherry-toc-one-a__${level > 5 ? 5 : level}"
-            title="${title}"
-            data-index="${index}"
-            data-id="#${id}"
-            data-in-blockquote="${isInBlockquoteIcon ? 'true' : 'false'}"
-            >${isInBlockquoteIcon} ${$text}</a>`;
-          const tmpANode = this.makeHtmlStringToNode(tmpA);
-          if (!tmpANode) {
-            return item;
+          const content = /** @type {HTMLElement} */ (
+            this.makeHtmlStringToNode(`<span>${sanitizer.sanitize(text)}</span>`)
+          );
+          if (!content) return item;
+          content.querySelectorAll('sup.cherry-footnote-number').forEach((node) => node.remove());
+          content.querySelectorAll('a').forEach((node) => node.replaceWith(...Array.from(node.childNodes)));
+          const tmpANode = createElement('a', `cherry-toc-one-a cherry-toc-one-a__${level > 5 ? 5 : level}`);
+          tmpANode.title = content.textContent || '';
+          tmpANode.dataset.index = String(index);
+          tmpANode.dataset.id = `#${id}`;
+          tmpANode.dataset.inBlockquote = String(isInBlockquote);
+          if (isInBlockquote) {
+            tmpANode.appendChild(createElement('i', 'cherry-toc-in-blockquote ch-icon ch-icon-blockquote'));
           }
+          tmpANode.append(' ', ...Array.from(content.childNodes));
           if (this.tocListDom.children[index]) {
             const targetNode = this.tocListDom.children[index];
-            // @ts-ignore
-            tmpANode.setAttribute('style', targetNode.getAttribute('style'));
+            if (targetNode.hasAttribute('style')) tmpANode.setAttribute('style', targetNode.getAttribute('style'));
             if (targetNode.classList.contains('current')) {
-              // @ts-ignore
               tmpANode.classList.add('current');
             }
             // 如果两个节点相同，则什么也不做

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
   trusted: true,
+  themeKind: 1,
   values: new Map<string, unknown>(),
   inspected: new Map<string, Record<string, unknown>>(),
   updates: [] as Array<[string, unknown, unknown]>,
@@ -18,12 +19,20 @@ vi.mock('vscode', () => ({
       update: async (key: string, value: unknown, target: unknown) => mocked.updates.push([key, value, target]),
     }),
   },
+  window: {
+    get activeColorTheme() {
+      return { kind: mocked.themeKind };
+    },
+  },
+  ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
   ConfigurationTarget: { Global: 'global' },
 }));
 
 import {
   getBackfillImageProps,
+  getCustomUploader,
   getImageUploadMode,
+  getTheme,
   migrateImageUploadMode,
   normalizeImageUploadMode,
   normalizeTheme,
@@ -32,6 +41,7 @@ import {
 describe('VS Code configuration migration', () => {
   beforeEach(() => {
     mocked.trusted = true;
+    mocked.themeKind = 1;
     mocked.values.clear();
     mocked.inspected.clear();
     mocked.updates.length = 0;
@@ -61,6 +71,33 @@ describe('VS Code configuration migration', () => {
     expect(normalizeTheme('Красная')).toBe('red');
     mocked.values.set('BackfillImageProps', ['Граница', 'Без границы', 'Тень', 'Скруглённые углы']);
     expect(getBackfillImageProps()).toEqual(['isBorder', 'isNotBorder', 'isShadow', 'isRadius']);
+  });
+
+  it('preserves manual theme preferences by default and follows VS Code when selected', () => {
+    const globalState = { get: vi.fn().mockReturnValue('violet') };
+    expect(getTheme(globalState)).toBe('violet');
+    mocked.values.set('ThemeMode', 'vscode');
+    mocked.values.set('LightTheme', 'gray');
+    mocked.values.set('DarkTheme', 'abyss');
+    for (const [kind, theme] of [
+      [1, 'gray'],
+      [2, 'abyss'],
+      [3, 'abyss'],
+      [4, 'gray'],
+    ] as const) {
+      mocked.themeKind = kind;
+      expect(getTheme(globalState)).toBe(theme);
+    }
+  });
+
+  it('does not merge user-level uploader credentials into workspace endpoints', () => {
+    const user = { enable: true, url: 'https://user.example', headers: { Token: 'private-token' } };
+    const workspace = { enable: true, url: 'https://workspace.example' };
+    mocked.inspected.set('CustomUploader', { globalValue: user, workspaceValue: workspace });
+    mocked.values.set('CustomUploader', { ...workspace, headers: user.headers });
+    expect(getCustomUploader()).toEqual(workspace);
+    mocked.trusted = false;
+    expect(getCustomUploader()).toEqual(user);
   });
 
   it('uses data mode and never migrates in Restricted Mode', async () => {

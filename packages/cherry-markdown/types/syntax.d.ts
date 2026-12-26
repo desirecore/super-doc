@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import type SyntaxBase from '../src/core/SyntaxBase';
 import { CherryOptions } from './cherry';
 
 export type HookType = 'sentence' | 'paragraph';
@@ -49,4 +50,19 @@ export type HookRegexpRule = {
   end: string;
   content: string;
   reg?: RegExp;
+};
+
+interface CustomSyntaxInstance extends SyntaxBase {
+  config: any;
+  beforeMakeHtml(...args: any[]): any;
+  makeHtml(...args: any[]): any;
+  afterMakeHtml(...args: any[]): any;
+  test(...args: any[]): any;
+  rule(...args: any[]): any;
+}
+
+export type CustomSyntaxConstructor = Omit<typeof SyntaxBase, 'prototype' | 'HOOK_NAME'> & {
+  HOOK_NAME: string;
+  readonly prototype: CustomSyntaxInstance;
+  new (editorConfig?: {}): CustomSyntaxInstance;
 };

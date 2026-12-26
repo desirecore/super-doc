@@ -18,15 +18,34 @@ import { prependLineFeedForParagraph } from '@/utils/lineFeed';
 import { getIsClassicBrFromLocal, testKeyInLocal } from '@/utils/config';
 import { blockNames } from '@/utils/sanitize';
 
+// The editor and standalone addon bundles each contain a copy of this base class.
+export const PARAGRAPH_HOOK = 'Cherry$$PARAGRAPH_HOOK';
+
 let cacheCounter = 0;
 // ~~C${cacheCounter}I${cacheIndex}$
 // let cacheMap = {};
 
 export default class ParagraphBase extends SyntaxBase {
   static HOOK_TYPE = HOOKS_TYPE_LIST.PAR;
+  static [PARAGRAPH_HOOK] = true;
   // 不需要排他的sign前缀，如~~C0I${IN_PARAGRAPH_CACHE_KEY_PREFIX}sign$
   static IN_PARAGRAPH_CACHE_KEY_PREFIX = '!';
   static IN_PARAGRAPH_CACHE_KEY_PREFIX_REGEX = '\\!';
+
+  /**
+   * 每个 Engine 实例构造前调用：把共享的段落缓存计数器归零，
+   * 使同一套内建 hook 在不同实例中获得一致的 `~~C{n}` 占位符编号，
+   * 保证跨实例渲染输出（data-sign 等）一致。
+   */
+  static resetCacheCounter() {
+    cacheCounter = 0;
+  }
+
+  static allocateCacheKey() {
+    const key = `~~C${cacheCounter}`;
+    cacheCounter += 1;
+    return key;
+  }
 
   constructor({ needCache, defaultCache = {} } = { needCache: false }) {
     super({});
@@ -34,8 +53,7 @@ export default class ParagraphBase extends SyntaxBase {
     this.sign = '';
     if (needCache) {
       this.cache = defaultCache || {};
-      this.cacheKey = `~~C${cacheCounter}`;
-      cacheCounter += 1;
+      this.cacheKey = ParagraphBase.allocateCacheKey();
     }
     this.failedResetCacheTimes = 0;
     this.cacheData = {};

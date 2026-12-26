@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import ParagraphBase from '@/core/ParagraphBase';
-import { escapeFormulaPunctuations, LoadMathModule } from '@/utils/mathjax';
+import { escapeFormulaPunctuations, LoadMathModule, renderMathFallback } from '@/utils/mathjax';
 import { getHTML } from '@/utils/dom';
 import { isBrowser } from '@/utils/env';
 import { getTableRule, isLookbehindSupported, mathBlockReg } from '@/utils/regexp';
@@ -63,9 +63,15 @@ export default class InlineMath extends ParagraphBase {
         result = `${leadingChar}<span data-sign="${sign}" class="Cherry-InlineMath cherry-katex-need-render" data-type="mathBlock" data-formula-source="${encodedFormulaSource}" data-lines="${lines}" data-content="${encodeURIComponent($m1)}"></span>`;
         this.$engine.asyncRenderHandler.add(`math-inline-${sign}`);
       } else {
-        let html = this.katex.renderToString($m1, {
-          throwOnError: false,
-        });
+        let html;
+        try {
+          html = this.katex.renderToString($m1, {
+            throwOnError: false,
+            strict: false,
+          });
+        } catch (error) {
+          html = renderMathFallback($m1, false);
+        }
         if (this.isSelfClosing()) {
           if (/class="katex-error"/.test(html) && this.lastCode) {
             html = this.lastCode;
@@ -83,7 +89,7 @@ export default class InlineMath extends ParagraphBase {
         if (this.isSelfClosing() && this.lastCode) {
           svg = this.lastCode;
         } else {
-          svg = `$${escapeFormulaPunctuations($m1)}$`;
+          svg = renderMathFallback($m1, false);
         }
       }
       if (this.isSelfClosing()) {

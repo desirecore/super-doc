@@ -57,6 +57,20 @@ describe('core/hooks/link', () => {
     expect(html).toContain('>text</a>');
   });
 
+  it('does not scan very long malformed link lines or discard ordinary neighboring links', () => {
+    const hook = createLinkHook();
+    const malformed = '[a](b "'.repeat(2000);
+    const html = hook.makeHtml(`${malformed}\n[link](https://example.com)`);
+    expect(html).toContain(malformed);
+    expect(html).toContain('>link</a>');
+  });
+
+  it('keeps a balanced nested destination and rejects a truncated one', () => {
+    const hook = createLinkHook();
+    expect(hook.makeHtml('[link](foo(and(bar)))')).toContain('>link</a>');
+    expect(hook.makeHtml('[link](foo(and(bar))')).toBe('[link](foo(and(bar))');
+  });
+
   it('does not emit a link when urlProcessor rewrites a safe URL to a dangerous scheme', () => {
     const html = createLinkHook(() => 'jav&#x61;script:alert(1)').makeHtml('[text](https://example.com)');
 
