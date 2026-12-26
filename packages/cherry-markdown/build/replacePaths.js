@@ -98,3 +98,16 @@ const entryContent = readFileSync(entry, 'utf8');
 if (!entryContent.includes(cherryOptionsExport)) {
   writeFileSync(entry, `${cherryOptionsExport}\n${entryContent}`);
 }
+
+// Standalone addons are built as UMD and ESM files. Reuse the editor's declaration
+// for each addon so its base class has the same declaration identity as customSyntax.
+for (const file of glob.sync('addons/**/*-plugin.d.ts', { cwd: declarationRoot })) {
+  const output = resolve('dist', file);
+  const path = relative(dirname(output), resolve(declarationRoot, file))
+    .replace(/\\/g, '/')
+    .replace(/\.d\.ts$/, '.js');
+  const shim = `export { default } from "${path}";\n`;
+  mkdirSync(dirname(output), { recursive: true });
+  writeFileSync(output, shim);
+  writeFileSync(output.replace(/\.d\.ts$/, '.esm.d.ts'), shim);
+}

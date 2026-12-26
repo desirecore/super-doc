@@ -297,6 +297,9 @@ export default class CherryStream extends CherryStatic {
   }
 
   destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    this.previewer?.destroy();
     this.engine?.destroy();
     if (this.noMountEl) {
       this.cherryDom.remove();

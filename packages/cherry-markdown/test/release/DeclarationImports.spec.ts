@@ -18,6 +18,7 @@ describe('Published declaration paths', () => {
     try {
       write('dist/types/index.d.ts', 'export * from "./core/nested";\n');
       write('dist/types/core/Base.d.ts', 'export declare class Base {}\n');
+      write('dist/types/addons/advance/example-plugin.d.ts', 'export { Base as default } from "../../core/Base";\n');
       write(
         'dist/types/core/nested.d.ts',
         'import { Base } from "@/core/Base";\n' +
@@ -38,6 +39,10 @@ describe('Published declaration paths', () => {
       expect(nested).toContain('from "./Base.js"');
       expect(nested).toContain('import("../public/cherry.js")');
       expect(nested).toContain('import("codemirror")');
+      expect(read('dist/addons/advance/example-plugin.d.ts')).toBe(
+        'export { default } from "../../types/addons/advance/example-plugin.js";\n',
+      );
+      expect(read('dist/addons/advance/example-plugin.esm.d.ts')).toBe(read('dist/addons/advance/example-plugin.d.ts'));
 
       execFileSync(process.execPath, [script], { cwd: directory });
       expect(read('dist/types/core/nested.d.ts')).toBe(nested);

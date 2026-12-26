@@ -1,10 +1,12 @@
 import Cherry, { type CherryOptions } from '../../dist/types/index.js';
+import TapdChecklist from '../../dist/addons/advance/cherry-tapd-checklist-plugin.esm.js';
+import TapdTable from '../../dist/addons/advance/cherry-tapd-table-plugin.js';
 
 const Sentence = Cherry.createSyntaxHook('mention', 'sentence', {});
 const Paragraph = Cherry.createSyntaxHook('block', 'paragraph', {});
 
 export const options: CherryOptions = {
-  engine: { customSyntax: { mention: Sentence, block: { syntaxClass: Paragraph } } },
+  engine: { customSyntax: { mention: Sentence, block: { syntaxClass: Paragraph }, TapdChecklist, TapdTable } },
 };
 
 class Mention extends Sentence {

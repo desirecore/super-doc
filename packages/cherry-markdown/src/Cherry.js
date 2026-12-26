@@ -40,7 +40,7 @@ import getPosBydiffs from './utils/recount-pos';
 import defaultConfig from './Cherry.config';
 import cloneDeep from 'lodash/cloneDeep';
 import Event from './Event';
-import locales from '@/locales/index';
+import { createLocales } from '@/locales/index';
 import Logger from '@/Logger';
 
 import { urlProcessorProxy } from './UrlCache';
@@ -102,15 +102,7 @@ export default class Cherry extends CherryStatic {
       height: 500,
     };
 
-    this.locales = { ...locales };
-    if (this.options.locales) {
-      Object.keys(this.options.locales).forEach((localeKey) => {
-        this.locales[localeKey] = {
-          ...(this.locales[localeKey] || {}),
-          ...this.options.locales[localeKey],
-        };
-      });
-    }
+    this.locales = createLocales(this.options.locales);
 
     // loading the locale
     this.locale = this.locales[this.options.locale];
