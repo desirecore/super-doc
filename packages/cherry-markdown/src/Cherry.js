@@ -298,12 +298,14 @@ export default class Cherry extends CherryStatic {
     this.isDestroyed = true;
     clearTimeout(this.timer);
     clearTimeout(this.autoScrollByHashTimer);
-    this.toc?.destroy?.();
+    if (this.toc) this.toc.destroy();
     this.previewer?.destroy?.();
+    this.removeFloatPreviewerListener();
     // 让仍在等待的 WYSIWYG 切换失效，避免销毁后由迟到 Promise 回写 DOM/状态。
     this.modelSwitchSequence += 1;
     [this.toolbar, this.toolbarRight, this.sidebar, this.hiddenToolbar].forEach((toolbar) => toolbar?.destroy?.());
     this.engine?.destroy();
+    this.editor?.destroy?.();
     if (this.wysiwygEditor) {
       this.wysiwygEditor.destroy();
       this.wysiwygEditor = null;
@@ -951,7 +953,7 @@ export default class Cherry extends CherryStatic {
     if (this.sidebarDom) {
       this.sidebarDom.innerHTML = '';
     }
-    this.toc?.destroy?.();
+    if (this.toc) this.toc.destroy();
     this.cherryDom.querySelectorAll('.cherry-dropdown').forEach((item) => {
       item.remove();
     });
@@ -1195,6 +1197,7 @@ export default class Cherry extends CherryStatic {
       newTop = this.pageHeight - this.floatPreviewerWrapDom.offsetHeight;
     }
     requestAnimationFrame(() => {
+      if (this.isDestroyed) return;
       this.floatPreviewerWrapDom.style.left = `${newRight}px`;
       this.floatPreviewerWrapDom.style.top = `${newTop}px`;
     });
@@ -1264,6 +1267,7 @@ export default class Cherry extends CherryStatic {
    * @param {import('codemirror').Editor} codemirror
    */
   editText(_evt, codemirror) {
+    if (this.isDestroyed) return;
     try {
       if (this.timer) {
         clearTimeout(this.timer);

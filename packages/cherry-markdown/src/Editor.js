@@ -35,7 +35,7 @@ import 'codemirror/addon/search/matchesonscrollbar';
 // import 'codemirror/addon/edit/matchbrackets';
 import htmlParser from '@/utils/htmlparser';
 import createPasteHelper from '@/utils/pasteHelper';
-import { addEvent } from './utils/event';
+import { addEvent, removeEvent } from './utils/event';
 import Logger from '@/Logger';
 import { handleFileUploadCallback } from '@/utils/file';
 import { createElement } from './utils/dom';
@@ -55,6 +55,8 @@ const countEnglishWords = (text) => (text.match(/[a-zA-Z][a-zA-Z-]*/g) || []).le
 /** @type {import('~types/editor')} */
 export default class Editor {
   pasteHelper = createPasteHelper();
+
+  isDestroyed = false;
   /** @type {typeof import('codemirror')} CodeMirror 模块，供其他模块复用 */
   static codemirrorModule = codemirror;
 
@@ -338,6 +340,7 @@ export default class Editor {
   onPasteCallback({ html, htmlText, mdText }) {
     // @ts-ignore
     const { randomId, _this } = this;
+    if (_this.isDestroyed) return;
     const allMarks = _this.editor.getAllMarks();
     for (let i = 0; i < allMarks.length; i++) {
       const mark = allMarks[i];
@@ -418,6 +421,7 @@ export default class Editor {
         // 读取该图片
         const file = item.getAsFile();
         this.$cherry.options.callback.fileUpload(file, (url, params = {}) => {
+          if (this.isDestroyed) return;
           this.fileUploadCount += 1;
           if (typeof url !== 'string') {
             return;
@@ -587,7 +591,7 @@ export default class Editor {
     if (this.options.autoScrollByCursor) {
       editor.on('mousedown', (codemirror, evt) => {
         setTimeout(() => {
-          this.onMouseDown(codemirror, evt);
+          if (!this.isDestroyed) this.onMouseDown(codemirror, evt);
         });
       });
     }
@@ -597,6 +601,7 @@ export default class Editor {
       if (files && files.length > 0) {
         // 增加延时，让drop的位置变成codemirror的光标位置
         setTimeout(() => {
+          if (this.isDestroyed) return;
           for (let i = 0; i < files.length; i++) {
             const file = files[i];
             const fileType = file.type || '';
@@ -605,7 +610,7 @@ export default class Editor {
               continue;
             }
             this.$cherry.options.callback.fileUpload(file, (url, params = {}) => {
-              if (typeof url !== 'string') {
+              if (this.isDestroyed || typeof url !== 'string') {
                 return;
               }
               // 拖拽上传文件时，强制改成没有文字选择区的状态
@@ -640,18 +645,13 @@ export default class Editor {
         toCh === this.editor.getLine(toLine).length;
     });
 
-    addEvent(
-      this.getEditorDom(),
-      'wheel',
-      () => {
-        // 鼠标滚轮滚动时，强制监听滚动事件
-        this.disableScrollListener = false;
-        // 打断滚动动画
-        cancelAnimationFrame(this.animation.timer);
-        this.animation.timer = 0;
-      },
-      false,
-    );
+    this.wheelHandler = () => {
+      // 鼠标滚轮滚动时，强制监听滚动事件
+      this.disableScrollListener = false;
+      cancelAnimationFrame(this.animation.timer);
+      this.animation.timer = 0;
+    };
+    addEvent(this.getEditorDom(), 'wheel', this.wheelHandler, false);
 
     /**
      * @property
@@ -667,13 +667,24 @@ export default class Editor {
 
     this.domWidth = this.getEditorDom().offsetWidth;
     // 监听编辑器宽度变化
-    const resizeObserver = new ResizeObserver((entries) => {
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.isDestroyed) return;
       if (this.getEditorDom().offsetWidth !== this.domWidth && this.$cherry.status.editor === 'show') {
         this.domWidth = this.getEditorDom().offsetWidth;
         this.editor.refresh();
       }
     });
-    resizeObserver.observe(this.getEditorDom());
+    this.resizeObserver.observe(this.getEditorDom());
+  }
+
+  destroy() {
+    if (this.isDestroyed) return;
+    this.isDestroyed = true;
+    this.resizeObserver?.disconnect();
+    if (this.animation.timer) cancelAnimationFrame(this.animation.timer);
+    if (this.wheelHandler) removeEvent(this.getEditorDom(), 'wheel', this.wheelHandler, false);
+    const instance = /** @type {import('codemirror').EditorFromTextArea} */ (this.editor);
+    instance?.toTextArea();
   }
 
   /**

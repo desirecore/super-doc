@@ -330,6 +330,7 @@ export default class MenuBase {
         const hasPromise = results.some((result) => result instanceof Promise);
         if (hasPromise) {
           Promise.all(results).then((resolvedResults) => {
+            if (this.$cherry.isDestroyed) return;
             // While awaiting a menu action, the editor may have a new selection.
             const currentSelections = this.editor.editor.getSelections();
             const replacements = currentSelections.map((selection, index) => {

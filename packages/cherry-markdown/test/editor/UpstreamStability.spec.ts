@@ -72,6 +72,25 @@ describe('editor upstream regressions', () => {
     expect(replaceSelections).not.toHaveBeenCalled();
   });
 
+  it('releases the CodeMirror editor and observers exactly once', () => {
+    const editor = Object.create(Editor.prototype);
+    const disconnect = vi.fn();
+    const toTextArea = vi.fn();
+    Object.assign(editor, { resizeObserver: { disconnect }, animation: {}, editor: { toTextArea } });
+    editor.destroy();
+    editor.destroy();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(toTextArea).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not queue a new document render after Cherry destruction', () => {
+    const cherry = Object.create(Cherry.prototype);
+    cherry.isDestroyed = true;
+    const getValue = vi.fn();
+    cherry.editText(undefined, { getValue });
+    expect(getValue).not.toHaveBeenCalled();
+  });
+
   it('maps table cells to their real source offsets including escaped pipes', () => {
     const handler = Object.create(TableHandler.prototype);
     const source = 'one \\| two | target';
